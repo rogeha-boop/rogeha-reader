@@ -37,7 +37,7 @@ Partner Center, with a package from `tools/package.ps1` (its version is always h
 | 1.0.36.0 | `c58d9a1` | First release: passed certification and published on 15 November 2026 |
 | 1.0.40.0 | `e781031` | Black out (redact). Built on 16 November 2026; 1.1.44 was published after it |
 | 1.1.44.0 | `31e3ac8` (merged as `ab7f567`, pull request #3) | Version 1.1 with Black out. Passed certification and published on 16 November 2026. The Store shows the new "What's new" and the 20th product feature; its short description and description were still the 1.0 texts afterwards |
-| 1.1.47.0 | branch `store-1.1.47` (pull request "Store package 1.1.47") | Website links from the app carry `?from=app`. Built on 30 November 2026 for submission. When submitting, also paste this file's short description and description, which the Store still shows in their 1.0 form |
+| 1.1.47.0 | `e2b0d69` (merged as `562b680`, pull request #6) | Website links from the app carry `?from=app`. Built on 30 November 2026. Submitted for certification on 30 November 2026 (submission 4), with the full-tile Store logos and this file's What's new. Partner Center already had the 1.1 short description and description; the Store app had not shown them yet. To be published as soon as it passes |
 
 ## Checks before uploading
 
@@ -265,7 +265,7 @@ In `package/store-logos`; Partner Center > Store listing > Store logos.
 
 Both are the rounded tile filling the square, with transparent corners, like Rogeha Sidenote's (changed on
 30 November 2026: they were the tile at two thirds on a dark plate, which looked smaller in the Store list).
-Upload them again with the next submission; the Store keeps the old ones until then.
+They were uploaded with the 1.1.47 submission on 30 November 2026.
 
 The 2:3 poster art and the 16:9 super hero art are optional and left empty.
 
