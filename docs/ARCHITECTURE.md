@@ -3,7 +3,7 @@
 How the reader is built and why. This document describes the code as it is; keep it true with every
 build (see "Keeping this document current" at the end).
 
-Last updated for version 1.1.47 (30 November 2026), the Store package with the `?from=app` links.
+Last updated for version 1.1.48 (30 November 2026).
 
 ## In one paragraph
 
@@ -237,6 +237,11 @@ Two ways, from the same program files:
 - **The Microsoft Store package** (`tools/package.ps1`, `package/AppxManifest.xml`): an MSIX with the
   reader and the assistant. The manifest declares the file types and the Visual C++ runtime dependency.
   From a package, the reader writes nothing to the registry.
+  Its pictures (`package/make_assets.py`, all drawn from the one icon) carry Windows' resource
+  qualifiers: the small logo at every scale and target size, also "unplated" so the taskbar shows the
+  full tile rather than a smaller one on a plate. `makepri` indexes them into `resources.pri`. The
+  Store logos for Partner Center (`package/store-logos`) are the rounded tile filling the square, as
+  for the studio's other apps.
 - **The installer** (`crates/setup`): copies the two programs into
   `%LOCALAPPDATA%\Programs\Rogeha Reader` for the current user and has the reader register itself
   (`install.rs`): "Open with" for its file types, an entry under Installed apps, a Start menu shortcut.

@@ -6,7 +6,7 @@
   build number shown in About (the number of commits), so every package is numbered higher than the one
   before, as the Store requires. The Store does not take a version that starts with 0.
 
-  makeappx.exe and signtool.exe come from the Windows SDK (C:\Program Files (x86)\Windows Kits\10\bin).
+  makeappx.exe, makepri.exe and signtool.exe come from the Windows SDK (C:\Program Files (x86)\Windows Kits\10\bin).
 
 .EXAMPLE
   ./tools/package.ps1           # unsigned MSIX for Store upload (the Store signs it)
@@ -56,6 +56,16 @@ $manifest = (Get-Content (Join-Path $root 'package\AppxManifest.xml') -Raw).
     Replace('$NAME$', $(if ($Sign) { 'RogehaStudio.RogehaReaderTest' } else { 'RogehaStudio.RogehaReader' })).
     Replace('$DISPLAYNAME$', $(if ($Sign) { 'Rogeha Reader (test)' } else { 'Rogeha Reader' }))
 [System.IO.File]::WriteAllText((Join-Path $layout 'AppxManifest.xml'), $manifest, (New-Object System.Text.UTF8Encoding $false))
+
+# Index the pictures' resource qualifiers (scale-200, targetsize-24, altform-unplated) so Windows
+# picks the right one for each place; without resources.pri it would find none of them.
+$makepri = Get-SdkTool 'makepri.exe'
+$priConfig = Join-Path $out 'priconfig.xml'
+& $makepri createconfig /cf $priConfig /dq en-US /pv 10.0.0 /o | Out-Null
+if ($LASTEXITCODE) { throw 'makepri createconfig failed' }
+& $makepri new /pr $layout /cf $priConfig /mn (Join-Path $layout 'AppxManifest.xml') /of (Join-Path $layout 'resources.pri') /o | Out-Null
+if ($LASTEXITCODE) { throw 'makepri new failed' }
+Remove-Item $priConfig
 
 $msix = Join-Path $out ("RogehaReader_${Version}_x64" + $(if ($Sign) { '_test-signed' } else { '' }) + '.msix')
 & (Get-SdkTool 'makeappx.exe') pack /d $layout /p $msix /o | Out-Null
