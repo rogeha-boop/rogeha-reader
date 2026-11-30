@@ -263,6 +263,10 @@ In `package/store-logos`; Partner Center > Store listing > Store logos.
 | 1:1 box art (2160 × 2160) | `RogehaReader-2160.png` |
 | 1:1 app tile icon (300 × 300) | `RogehaReader-300.png` |
 
+Both are the rounded tile filling the square, with transparent corners, like Rogeha Sidenote's (changed on
+30 November 2026: they were the tile at two thirds on a dark plate, which looked smaller in the Store list).
+Upload them again with the next submission; the Store keeps the old ones until then.
+
 The 2:3 poster art and the 16:9 super hero art are optional and left empty.
 
 ## Submission options
