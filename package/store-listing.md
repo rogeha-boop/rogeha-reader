@@ -37,6 +37,7 @@ Partner Center, with a package from `tools/package.ps1` (its version is always h
 | 1.0.36.0 | `c58d9a1` | First release: passed certification and published on 15 November 2026 |
 | 1.0.40.0 | `e781031` | Black out (redact). Built on 16 November 2026; 1.1.44 was published after it |
 | 1.1.44.0 | `31e3ac8` (merged as `ab7f567`, pull request #3) | Version 1.1 with Black out. Passed certification and published on 16 November 2026. The Store shows the new "What's new" and the 20th product feature; its short description and description were still the 1.0 texts afterwards |
+| 1.1.47.0 | branch `store-1.1.47` (pull request "Store package 1.1.47") | Website links from the app carry `?from=app`. Built on 30 November 2026 for submission. When submitting, also paste this file's short description and description, which the Store still shows in their 1.0 form |
 
 ## Checks before uploading
 
@@ -165,9 +166,9 @@ Made by Rogeha Studio, Switzerland.
 ### What's new in this version (max 1,500 characters)
 
 ```
-Version 1.1. New: Black out (redact), in the Tools menu. Send a bank statement or a bill as proof of address without showing what you spent: drag a box over what nobody should see, mark a name or number wherever it appears, or use the same box on every page. The copy you save has the text and picture under each box taken out, not just covered, so it cannot be copied, searched or uncovered. It works on scans too. The original file is not changed.
+Version 1.1.47, a small update. The Feature overview button and the Legal notice link in About now open their rogehastudio.com pages with "from=app" in the address, so the studio can count visits that come from the reader. The reader itself still sends nothing, and only opens a page when you click.
 
-Also: the About window no longer repeats the Feature overview link; the button beside it opens the page.
+New in version 1.1: Black out (redact), in the Tools menu. Send a bank statement or a bill as proof of address without showing what you spent: drag a box over what nobody should see, mark a name or number wherever it appears, or use the same box on every page. The copy you save has the text and picture under each box taken out, not just covered, so it cannot be copied, searched or uncovered. It works on scans too. The original file is not changed.
 ```
 
 ### Product features (up to 20, max 200 characters each)

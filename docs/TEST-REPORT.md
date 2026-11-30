@@ -6,8 +6,8 @@ and checks by hand is kept by people: change it when such a check is done or a k
 
 | | |
 | --- | --- |
-| Version tested | 1.1.46 (commit `c53b014`, plus changes not yet committed) |
-| Date | 16 November 2026 |
+| Version tested | 1.1.46 (commit `3ee4a3e`, plus changes not yet committed) |
+| Date | 30 November 2026 |
 | Command | `cargo test --release` |
 | Result | **All 55 automated tests passed** |
 
@@ -130,6 +130,7 @@ each line says which build it was done on.
 | Version number 1.1 | `rogeha-reader.exe --version` from the build | 1.1.43 | Shows 1.1 with the build number (1.1.42 plus the uncommitted change before the commit) |
 | The 1.1 Store package | Built with `tools/package.ps1` from this commit; the reader in it asked for its version | 1.1.44 | See the pull request for the size and checksum |
 | The website links with `?from=app` (Feature overview) and `?from=app-rogeha-reader` (Legal notice) | Both addresses opened from this computer | 1.1.47 | Both answer with the page (200) |
+| The Store package 1.1.47 | Built with `tools/package.ps1` from this commit; identity and version read from the package; the reader in it asked for its version | 1.1.47 | See the pull request for the size and checksum |
 
 ## Measurements
 
