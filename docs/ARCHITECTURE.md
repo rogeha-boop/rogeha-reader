@@ -3,7 +3,7 @@
 How the reader is built and why. This document describes the code as it is; keep it true with every
 build (see "Keeping this document current" at the end).
 
-Last updated for version 1.1.53 (1 December 2026). The version in the Microsoft Store is 1.1.47
+Last updated for version 1.1.55 (1 December 2026). The version in the Microsoft Store is 1.1.47
 (published 1 December 2026); `package/store-listing.md` keeps the list of Store versions.
 
 ## In one paragraph
@@ -95,7 +95,13 @@ each signature, whether what was signed is unchanged, whether the certificate is
 make one with any name), and whether something was added after signing; then it compares the file as it
 was signed with the file now and names what was added (pages, changes to what a page shows, comments or
 markup, form entries, a further signature). The status bar then says "Signed, then changed" in the
-warning colour. A change inside the signed part makes the signature "not valid".
+warning colour. A change inside the signed part makes the signature "not valid". Only RSA keys are
+handled: the reader does not sign with an elliptic-curve certificate, and a signature made with one is
+shown as "cannot be checked in this version", with the signer's name. Compressing or blacking out writes
+the file anew, so the copy's signature no longer checks out; both windows say so for a signed document.
+
+**Damaged files.** The engine reads the outline through MuPDF itself rather than the safe wrapper's
+`outlines()`, which ends the process on an entry without a title; such an entry shows as "(no title)".
 
 **Fonts.** When a document names a font it does not carry, MuPDF asks the reader. `fonts.rs` answers
 from the registry's list of installed fonts (by family and style) and, for Chinese, Japanese, Korean
@@ -271,7 +277,9 @@ output.
   to do and the question that was asked, with "Allow", "Allow all for this question" and "Don't allow".
   Deleting pages and placing a signature ask every time, even after "Allow all". Reading tools
   (`get_document_info`, `get_pages`, `search`, `go_to_page`, `get_form_fields`) do not ask.
-- **The key** is kept in the Windows credential store, never in a file.
+- **The key** is kept in the Windows credential store, never in a file. An OpenAI-compatible key belongs to
+  its address: one saved for one service is not sent to another the user switches to (OpenAI's own
+  address keeps the name used before, so a key saved there is still found).
 - **Translation** is an ordinary question to the assistant ("Translate the page I am looking at into …").
 
 ## What is stored, and where
@@ -289,7 +297,8 @@ output.
 Several readers can run on one data folder. Every settings file is written next to itself first and then
 put in place, so it is never half written. Before writing `state.json` a reader reads it again and keeps
 the recent files another reader added; saving or forgetting a signature changes the list as it is in the
-file at that moment.
+file at that moment, and a lock file (`signatures.lock`, taken over after ten seconds) keeps two readers
+from changing it at the same moment.
 
 `ROGEHA_DATA_DIR` points the reader at another data folder; the scripted checks use it so the user's own
 settings are neither shown nor changed.
@@ -358,6 +367,8 @@ names them.
   `assistantanswer=allow|all|deny` before asking, or `answer=…` to press a button on a waiting one), `--size 1440x810` sets the window, `--zoom 2`
   draws everything twice as large as the screen's own scaling (so a 100 % screen gives the same picture as
   a 200 % one), `--bench` prints time to first page and memory. The Store screenshots are made this way.
+  When the file cannot be opened, the remaining steps are dropped (noted in `log.txt`) and the screenshot
+  shows the message.
 - **Developer tools** in `crates/core/examples`: `render` (a page to a picture), `svg2rgba`, and others.
 - **Measuring:** `ROGEHA_FRAME_STATS=1` prints each frame's drawing time; `ROGEHA_PRINT_STATS=1` prints
   how much data a print job sent.
@@ -373,8 +384,7 @@ names them.
 - The undo history starts over on save.
 - Blacking out does not change files attached to the PDF; the check of the written copy reports a marked
   text found in one. Bookmarks and properties are looked at only for texts given to "Mark everywhere".
->>>
-
+- Compressing and text recognition have no Cancel and no time limit.
 
 More detail on these, with numbers, is in `PLAN.md` under "Known gaps".
 

@@ -111,8 +111,20 @@ impl Config {
         }
     }
 
-    fn key_name(&self) -> &'static str {
-        if self.provider == "anthropic" { "anthropic-api-key" } else { "openai-compatible-api-key" }
+    /// The name the key is stored under. An OpenAI-compatible key belongs to its address: a key
+    /// saved for one service is never sent to another one the user switches to. OpenAI's own
+    /// address keeps the name used before keys were tied to addresses.
+    fn key_name(&self) -> String {
+        if self.provider == "anthropic" {
+            return "anthropic-api-key".into();
+        }
+        let address = self.base_url.trim().trim_end_matches('/').to_lowercase();
+        let host = address.split("://").nth(1).unwrap_or(&address).split('/').next().unwrap_or_default();
+        if host.is_empty() || host == "api.openai.com" {
+            "openai-compatible-api-key".into()
+        } else {
+            format!("openai-compatible-api-key {host}")
+        }
     }
 
     /// The API key: environment first, then the OS credential store.
@@ -121,11 +133,11 @@ impl Config {
         if let Some(key) = std::env::var(env).ok().filter(|k| !k.trim().is_empty()) {
             return Some(key);
         }
-        keyring::Entry::new(SERVICE, self.key_name()).ok()?.get_password().ok().filter(|k| !k.is_empty())
+        keyring::Entry::new(SERVICE, &self.key_name()).ok()?.get_password().ok().filter(|k| !k.is_empty())
     }
 
     fn store_key(&self, key: &str) -> Result<(), String> {
-        let entry = keyring::Entry::new(SERVICE, self.key_name()).map_err(|e| e.to_string())?;
+        let entry = keyring::Entry::new(SERVICE, &self.key_name()).map_err(|e| e.to_string())?;
         if key.is_empty() {
             let _ = entry.delete_credential();
             Ok(())
@@ -494,5 +506,28 @@ fn main() {
             }
             other => session.send(json!({ "type": "error", "text": format!("Unknown request type: {other:?}") })),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn config(provider: &str, base_url: &str) -> Config {
+        Config { provider: provider.into(), base_url: base_url.into(), ..Config::default() }
+    }
+
+    #[test]
+    fn a_saved_key_belongs_to_its_address() {
+        // OpenAI's own address keeps the name keys had before, so a saved key stays found.
+        assert_eq!(config("openai", "").key_name(), "openai-compatible-api-key");
+        assert_eq!(config("openai", "https://api.openai.com/v1/").key_name(), "openai-compatible-api-key");
+        // Any other address has a key of its own, whatever its path or letter case.
+        let other = config("openai", "https://LLM.example.org:8443/v1").key_name();
+        assert_eq!(other, "openai-compatible-api-key llm.example.org:8443");
+        assert_eq!(config("openai", "https://llm.example.org:8443/").key_name(), other);
+        assert_ne!(config("openai", "http://127.0.0.1:11434/v1").key_name(), other);
+        // Anthropic has one address and one key.
+        assert_eq!(config("anthropic", "https://ignored.example").key_name(), "anthropic-api-key");
     }
 }

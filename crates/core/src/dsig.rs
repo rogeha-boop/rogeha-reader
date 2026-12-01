@@ -596,7 +596,9 @@ struct Checked {
     valid_at_signing: bool,
 }
 
-fn check_cms(cms: &[u8], signed: &[&[u8]]) -> std::result::Result<Checked, SignatureStatus> {
+/// `signer` gets the signer's name as soon as the certificate is found, so it can be shown even
+/// when the signature itself cannot be checked.
+fn check_cms(cms: &[u8], signed: &[&[u8]], signer: &mut String) -> std::result::Result<Checked, SignatureStatus> {
     let unreadable = || SignatureStatus::Broken("The signature data is damaged".into());
     let unsupported = |what: &str| SignatureStatus::Unsupported(what.to_owned());
 
@@ -634,6 +636,7 @@ fn check_cms(cms: &[u8], signed: &[&[u8]]) -> std::result::Result<Checked, Signa
         .find(|c| sid.tag == 0x30 && sid.body == [c.issuer, c.serial].concat())
         .or(certs.first())
         .ok_or_else(|| unsupported("The signature does not include the signer's certificate"))?;
+    *signer = cert.display_name();
     let key = PublicKey::from_public_key_der(cert.spki)
         .map_err(|_| unsupported("Only RSA signatures can be checked in this version"))?;
 
@@ -911,14 +914,20 @@ fn describe_signature(field: String, value: &PdfObject, file: &[u8]) -> Signatur
     if !info.covers_whole_file {
         info.added_after = added_after(&file[..b0 + b1], file);
     }
-    match check_cms(&cms, &[&file[a0..a0 + a1], &file[b0..b0 + b1]]) {
+    let mut signer = String::new();
+    match check_cms(&cms, &[&file[a0..a0 + a1], &file[b0..b0 + b1]], &mut signer) {
         Ok(checked) => {
             info.signer = checked.signer;
             info.signed_at = checked.signed_at.or(info.signed_at);
             info.self_signed = checked.self_signed;
             info.certificate_valid_at_signing = checked.valid_at_signing;
         }
-        Err(status) => info.status = status,
+        Err(status) => {
+            if !signer.is_empty() {
+                info.signer = signer;
+            }
+            info.status = status;
+        }
     }
     info
 }

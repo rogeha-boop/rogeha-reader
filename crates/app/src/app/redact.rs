@@ -268,6 +268,9 @@ impl ReaderApp {
                     .weak()
                     .small(),
                 );
+                if !self.digital.list.is_empty() {
+                    ui.label(egui::RichText::new("This document is digitally signed. The blacked-out copy is written anew, so its signature no longer checks out; the original keeps it.").color(ui.visuals().warn_fg_color));
+                }
                 ui.add_space(6.0);
                 let busy = self.redact.busy;
                 ui.add_enabled_ui(!busy && is_pdf, |ui| {
@@ -276,7 +279,7 @@ impl ReaderApp {
                     ui.horizontal(|ui| {
                         let edit = ui.add(
                             egui::TextEdit::singleline(&mut self.redact.find)
-                                .hint_text("A name, a numberâ€¦")
+                                .hint_text("A name, a number…")
                                 .desired_width(200.0),
                         );
                         if edit.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) {
@@ -324,9 +327,9 @@ impl ReaderApp {
                 ui.horizontal(|ui| {
                     if busy {
                         ui.spinner();
-                        ui.label("Blacking outâ€¦");
+                        ui.label("Blacking out…");
                     } else if ui
-                        .add_enabled(is_pdf && !dirty && (count > 0 || !self.redact.terms.is_empty()), egui::Button::new("Black out and save asâ€¦"))
+                        .add_enabled(is_pdf && !dirty && (count > 0 || !self.redact.terms.is_empty()), egui::Button::new("Black out and save as…"))
                         .on_hover_text("Writes a new file with the marked areas blacked out for good")
                         .clicked()
                     {

@@ -151,20 +151,56 @@ fn load_saved() -> Vec<Ready> {
 /// Remember a signature, first among the saved ones. The list is read from the file again
 /// first, so a signature another reader saved meanwhile is kept.
 fn remember_signature(sig: Ready) -> Result<Vec<Ready>, String> {
-    let mut list = load_saved();
-    list.retain(|s| s.art != sig.art);
-    list.insert(0, sig);
-    list.truncate(MAX_SAVED);
-    store_saved(&list)?;
-    Ok(list)
+    one_at_a_time(|| {
+        let mut list = load_saved();
+        list.retain(|s| s.art != sig.art);
+        list.insert(0, sig);
+        list.truncate(MAX_SAVED);
+        store_saved(&list)?;
+        Ok(list)
+    })
 }
 
 /// Forget a saved signature, from the list as it is in the file now.
 fn forget_signature(art: &SignatureArt) -> Result<Vec<Ready>, String> {
-    let mut list = load_saved();
-    list.retain(|s| &s.art != art);
-    store_saved(&list)?;
-    Ok(list)
+    one_at_a_time(|| {
+        let mut list = load_saved();
+        list.retain(|s| &s.art != art);
+        store_saved(&list)?;
+        Ok(list)
+    })
+}
+
+/// Run `change` while no other reader changes the saved signatures: a lock file next to them
+/// says one is busy. A lock older than ten seconds was left by a reader that ended and is taken
+/// over; after two seconds of waiting the change goes ahead anyway.
+fn one_at_a_time<T>(change: impl FnOnce() -> T) -> T {
+    use std::time::{Duration, Instant};
+    let lock = super::app_data_dir().join("signatures.lock");
+    let _ = std::fs::create_dir_all(super::app_data_dir());
+    let start = Instant::now();
+    let held = loop {
+        match std::fs::OpenOptions::new().write(true).create_new(true).open(&lock) {
+            Ok(_) => break true,
+            Err(_) => {
+                let stale = std::fs::metadata(&lock)
+                    .and_then(|m| m.modified())
+                    .is_ok_and(|t| t.elapsed().is_ok_and(|age| age > Duration::from_secs(10)));
+                if stale {
+                    let _ = std::fs::remove_file(&lock);
+                } else if start.elapsed() > Duration::from_secs(2) {
+                    break false;
+                } else {
+                    std::thread::sleep(Duration::from_millis(15));
+                }
+            }
+        }
+    };
+    let result = change();
+    if held {
+        let _ = std::fs::remove_file(&lock);
+    }
+    result
 }
 
 fn store_saved(saved: &[Ready]) -> Result<(), String> {
@@ -726,6 +762,26 @@ mod tests {
         // Forgetting them all leaves nothing behind to load.
         store_saved(&[]).unwrap();
         assert!(load_saved().is_empty());
+
+        // Two readers remembering signatures at the same moment keep all of them (here two
+        // threads stand in for the two readers; both use the same data folder).
+        for round in 0..20 {
+            store_saved(&[]).unwrap();
+            let threads: Vec<_> = ["Alice", "Bob"]
+                .into_iter()
+                .map(|who| {
+                    std::thread::spawn(move || {
+                        for n in 0..3 {
+                            let sig = Ready { art: SignatureArt::Text(format!("{who} {round} {n}")), aspect: 4.0, ink: INK_BLACK, preview: None };
+                            remember_signature(sig).unwrap();
+                        }
+                    })
+                })
+                .collect();
+            threads.into_iter().for_each(|t| t.join().unwrap());
+            assert_eq!(load_saved().len(), 6, "round {round}: a signature was lost");
+        }
+        store_saved(&[]).unwrap();
         let _ = std::fs::remove_dir_all(dir);
     }
 
