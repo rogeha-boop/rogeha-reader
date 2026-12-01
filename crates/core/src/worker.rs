@@ -65,6 +65,8 @@ pub enum Request {
     Save { target: Option<PathBuf> },
     Search { query: String },
     PageText { page: usize },
+    /// The text of a page line by line, with positions (for screen readers).
+    PageLines { page: usize },
     /// Text between two page points; answered with [`Event::Selection`] carrying `seq`.
     SelectText { page: usize, a: (f32, f32), b: (f32, f32), seq: u64 },
     /// Send the list of comments now, and again after every change.
@@ -115,6 +117,7 @@ pub enum Event {
     Saved(PathBuf),
     SearchResults { query: String, hits: Vec<(usize, HitQuad)> },
     PageText { page: usize, text: String },
+    PageLines { generation: u64, page: usize, lines: Vec<(String, (f32, f32, f32, f32))> },
     Selection { page: usize, seq: u64, selection: TextSelection },
     /// All comments in the document, for the given document generation.
     Annotations { generation: u64, list: Vec<AnnotInfo> },
@@ -458,6 +461,11 @@ fn handle(st: &mut State, req: Request, emit: &impl Fn(Event) -> bool) -> bool {
                 Ok(text) => emit(Event::PageText { page, text }),
                 Err(e) => emit(Event::Error(e)),
             }
+        }
+        Request::PageLines { page } => {
+            let Some(engine) = &st.engine else { return true };
+            let lines = engine.page_lines(page).unwrap_or_default();
+            emit(Event::PageLines { generation: st.generation, page, lines })
         }
         Request::SelectText { page, a, b, seq } => {
             let Some(engine) = &st.engine else { return true };

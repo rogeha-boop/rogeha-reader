@@ -631,6 +631,12 @@ impl ReaderApp {
                     self.assistant_search_done();
                 }
                 Event::PageText { .. } => {}
+                Event::PageLines { generation, page, lines } => {
+                    if self.doc.as_ref().is_some_and(|d| d.generation == generation) {
+                        self.nav.spoken.insert(page, (generation, lines));
+                        ctx.request_repaint();
+                    }
+                }
                 Event::PagesText(result) => self.assistant_pages_text(result),
                 Event::Selection { page, seq, selection } => {
                     if seq == self.comments.selection_seq {
@@ -1457,6 +1463,9 @@ impl ReaderApp {
             self.redact_interactions(&ctx, &page_hits, scale);
             self.redact_overlay(ui, &page_hits, scale);
         } else {
+            for (page, _, response) in &page_hits {
+                self.page_for_screen_readers(&ctx, response, *page, n, scale, generation);
+            }
             self.page_interactions(&ctx, &page_hits, scale);
             self.link_interactions(&ctx, &page_hits, scale);
             self.comment_overlays(ui, &page_hits, scale);

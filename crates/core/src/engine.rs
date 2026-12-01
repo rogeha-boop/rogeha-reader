@@ -501,6 +501,25 @@ impl Engine {
         Ok((out, last))
     }
 
+    /// The text of a page line by line, in reading order, each with its box in page points
+    /// (x0, y0, x1, y1). For screen readers. Empty lines are left out.
+    pub fn page_lines(&self, page: usize) -> Result<Vec<(String, (f32, f32, f32, f32))>> {
+        let p = self.doc.base().load_page(page as i32).map_err(err)?;
+        let tp = p.to_text_page(TextPageFlags::empty()).map_err(err)?;
+        let mut lines = Vec::new();
+        for block in tp.blocks() {
+            for line in block.lines() {
+                let text: String = line.chars().filter_map(|c| c.char()).collect();
+                let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
+                if !text.is_empty() {
+                    let b = line.bounds();
+                    lines.push((text, (b.x0, b.y0, b.x1, b.y1)));
+                }
+            }
+        }
+        Ok(lines)
+    }
+
     pub fn search_page(&self, page: usize, needle: &str) -> Result<Vec<HitQuad>> {
         let p = self.doc.base().load_page(page as i32).map_err(err)?;
         let tp = p.to_text_page(TextPageFlags::empty()).map_err(err)?;

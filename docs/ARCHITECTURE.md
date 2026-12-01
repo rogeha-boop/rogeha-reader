@@ -3,7 +3,7 @@
 How the reader is built and why. This document describes the code as it is; keep it true with every
 build (see "Keeping this document current" at the end).
 
-Last updated for version 1.1.61 (1 December 2026). The version in the Microsoft Store is 1.1.47
+Last updated for version 1.1.64 (1 December 2026). The version in the Microsoft Store is 1.1.47
 (published 1 December 2026); `package/store-listing.md` keeps the list of Store versions.
 
 ## In one paragraph
@@ -167,8 +167,11 @@ colours and type, and `install.rs` registers the reader with Windows (see "Insta
 
 **Screen readers.** The window describes itself to screen readers (Narrator, NVDA) through AccessKit,
 switched on in egui-winit; the description is only built once a screen reader asks for it. Toolbar
-buttons, which show only an icon, tell it their names (`icons.rs`). The pages themselves are pictures
-and are not read out.
+buttons, which show only an icon, tell it their names (`icons.rs`). Each page on screen is a document
+element named "Page 2 of 5" that Tab reaches; while a screen reader is listening it holds the page's text
+as one element per line, placed over the line (`Engine::page_lines`, asked for only then and kept per
+document version), so the screen reader reads the page and moves through it line by line
+(`navigate.rs`, `page_for_screen_readers`).
 
 **Links in documents.** Only web and mail links are opened. Links to programs, files and network shares,
 and launch actions, are refused.
@@ -394,7 +397,9 @@ names them.
   draws everything twice as large as the screen's own scaling (so a 100 % screen gives the same picture as
   a 200 % one), `--bench` prints time to first page and memory. The Store screenshots are made this way.
   When the file cannot be opened, the remaining steps are dropped (noted in `log.txt`) and the screenshot
-  shows the message.
+  shows the message. `print=<file>` prints through "Microsoft Print to PDF"; when Windows manages the
+  default printer it then makes that one the default, a few seconds after the job, so a scripted check
+  that prints sets the previous default back afterwards.
 - **Developer tools** in `crates/core/examples`: `render` (a page to a picture), `svg2rgba`, and others.
 - **Measuring:** `ROGEHA_FRAME_STATS=1` prints each frame's drawing time; `ROGEHA_PRINT_STATS=1` prints
   how much data a print job sent.
