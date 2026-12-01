@@ -6,10 +6,10 @@ and checks by hand is kept by people: change it when such a check is done or a k
 
 | | |
 | --- | --- |
-| Version tested | 1.1.47 (commit `562b680`, plus changes not yet committed) |
-| Date | 30 November 2026 |
+| Version tested | 1.1.50 (commit `963345c`, plus changes not yet committed) |
+| Date | 1 December 2026 |
 | Command | `cargo test --release` |
-| Result | **All 55 automated tests passed** |
+| Result | **All 57 automated tests passed** |
 
 The version above is the build the tests ran on. Committing this report adds one to the build number.
 
@@ -19,9 +19,10 @@ The version above is the build the tests ran on. Committing this report adds one
 | --- | --- | --- | --- |
 | Assistant | 2 | 2 | 0 |
 | Engine, small parts | 7 | 7 | 0 |
-| Engine, on real documents | 27 | 27 | 0 |
+| tests\failed_save.rs (target\release\deps\failed_save-fdb431f8cb7be567.exe) | 1 | 1 | 0 |
+| Engine, on real documents | 28 | 28 | 0 |
 | Reader | 19 | 19 | 0 |
-| **All** | **55** | **55** | **0** |
+| **All** | **57** | **57** | **0** |
 
 ### Assistant
 
@@ -46,6 +47,14 @@ Dates, signature encoding, font names (crates/core, unit tests).
 | The closest installed face is tried first | passed |
 | The standard fonts stay built in | passed |
 
+### tests\failed_save.rs (target\release\deps\failed_save-fdb431f8cb7be567.exe)
+
+.
+
+| Test | Result |
+| --- | --- |
+| A failed save keeps the changes | passed |
+
 ### Engine, on real documents
 
 Opens, edits, saves and reopens PDFs made for the test (crates/core/tests/page_ops.rs).
@@ -55,6 +64,7 @@ Opens, edits, saves and reopens PDFs made for the test (crates/core/tests/page_o
 | A protected pdf opens only with its password and stays protected | passed |
 | An archive copy keeps its colour profile | passed |
 | Bad input is an error not a crash | passed |
+| Blacking out a text takes it out of the whole file | passed |
 | Changes can be undone and redone | passed |
 | Comments are saved as standard annotations | passed |
 | Comments need a pdf | passed |
@@ -133,6 +143,10 @@ each line says which build it was done on.
 | The Store package 1.1.47 | Built with `tools/package.ps1` from this commit; identity and version read from the package; the reader in it asked for its version | 1.1.47 | See the pull request for the size and checksum |
 | Full-tile icons: new Store logos and the small logo with every scale, target size and unplated variant | Pictures compared with the old ones and Rogeha Sidenote's; a signed test package built, its resources.pri dumped (14 unplated sizes indexed) and installed over the test copy | 1.1.48 | Installs; the Store logos now fill the square like Sidenote's. How Start and the taskbar show it was not looked at |
 
+| Audit fix 1, a failed save: a form filled and saved with the assistant panel open, and with it closed | Script steps `ai`, `fill`, `save`; the saved file read with PyMuPDF | 1.1.51 | Saved both times; the new test `a_failed_save_keeps_the_changes` covers a file held open by another program and by this one |
+| Audit fix 2, Black out: the audit's `statement.pdf` (hidden layer, hyphenated name, sticky note, link, visible and hidden form field, tags, script, private page data, bookmarks, properties, metadata block), "Mark everywhere" for the IBAN and the name | Script steps `redact`, `redactfind` (twice), `redactsave`; the copy checked with the audit's `inspect_pdf.py`; page 2 looked at | 1.1.51 | "Raw sweep of file bytes: nothing", no page text with either; the address stays; bookmarks, properties and metadata gone; the reader's message lists what it took out |
+| Audit fix 3, the assistant: the audit's stand-in service answering a plain "Summarise this document" with a field fill, a note, a page turn, a signature and a page deletion | Script steps `ask`, `assistantanswer=deny/all`, `answer=allow/all/deny`; the file read with PyMuPDF; the panel looked at | 1.1.51 | Nothing changes until a change is allowed in the panel; "Don't allow" refuses only that change; "Allow all" lets the rest of that answer through but deleting pages still asks |
+
 ## Measurements
 
 On a laptop with a 2880 x 1800 screen at 200%, window 2200 x 1640 dots.
@@ -155,6 +169,8 @@ Things no test covers and nobody has tried by hand. Each is a risk until someone
 - Working with the mouse: selecting text, clicking links, dragging thumbnails, drawing a signature.
 - Ctrl+Tab between tabs.
 - The Black out window with the mouse (dragging boxes, clicking one away), and on a real bank statement or a real scan.
+- The assistant's question panel clicked with the mouse (only pressed by script), and placing a saved signature through
+  the assistant (no saved signature in the test data folder).
 - Scrolling by hand since pages are kept packed (a stutter when a page scrolls into view would show here).
 - The Compress window by hand, including its new messages.
 - Text recognition (OCR) from the Store package.
@@ -165,8 +181,9 @@ Things no test covers and nobody has tried by hand. Each is a risk until someone
 
 ## Known problems in this build
 
-- Blacking out works on the pages only: bookmarks, the document's title and properties, and attached files
-  are left as they are.
+- Blacking out does not change attached files. The search of the written copy reports a marked text found in
+  one (as "a place inside the file"), so the person is warned before sending it. Bookmarks and properties go
+  only when they mention a text given to "Mark everywhere"; a box dragged by hand does not look at them.
 - Windows shows a freshly installed reader in its "Select an app" list only after it has been picked once
   through "Choose an app on your PC" (the installer; the Store package does not have this).
 - The installer is not code-signed, so SmartScreen may warn.

@@ -16,6 +16,7 @@ pub mod dsig;
 pub mod engine;
 pub mod fonts;
 pub mod forms;
+pub mod inuse;
 pub mod ocr;
 pub mod redact;
 pub mod signature;

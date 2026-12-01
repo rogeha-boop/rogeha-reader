@@ -3,7 +3,7 @@
 How the reader is built and why. This document describes the code as it is; keep it true with every
 build (see "Keeping this document current" at the end).
 
-Last updated for version 1.1.48 (30 November 2026).
+Last updated for version 1.1.51 (1 December 2026).
 
 ## In one paragraph
 
@@ -54,6 +54,7 @@ it embeds their program files.
 | `redact.rs` | Blacking out areas for good (see "Blacking out" below) |
 | `ocr.rs` | Text recognition with Tesseract, adding an invisible text layer |
 | `fonts.rs` | Fonts installed in Windows, for documents that do not carry their own |
+| `inuse.rs` | Which other programs have a file open (Windows' Restart Manager), asked before a save replaces it |
 
 **MuPDF** comes through the `mupdf` crate (mupdf-rs 0.8, MuPDF 1.27), which builds the library from
 source. Where its safe wrapper lacks something, the raw functions of `mupdf-sys` are used: the undo
@@ -64,6 +65,14 @@ that size.
 **Undo and redo** use MuPDF's own journal. Every change goes through `Engine::edit`, which opens one
 journal operation around it, so one user action is one undo step, and a change that fails is rolled back.
 The history starts over when the document is saved, because saving reopens the file.
+
+**Saving** writes the new file next to the old one (`<name>.rr-saving`), lets go of the open file, puts
+the new one in its place and reopens it. Windows cannot replace a file another program holds open (a
+second reader window, for example), so before letting go the engine asks Windows' Restart Manager which
+programs have it open. If one does, the save stops with a plain message and the document in the window is
+untouched: still unsaved, with its undo history. If the swap still fails (this reader's own other tab
+holds the file), the reader carries on from the written copy, moved to the temporary folder: the changes
+stay, still unsaved, but the undo history is lost. A failed save never loses a change.
 
 **Fonts.** When a document names a font it does not carry, MuPDF asks the reader. `fonts.rs` answers
 from the registry's list of installed fonts (by family and style) and, for Chinese, Japanese, Korean
@@ -172,10 +181,27 @@ engine (`core/redact.rs`) uses MuPDF's redaction. For each marked area it:
    inside it are removed, and a black box is painted.
 3. Drops the page's thumbnail, which would still show the old page.
 
+A text given to "Mark everywhere" is followed through the whole file, not only the visible page
+(`Engine::redact_for_sending`):
+
+- It is searched for with every layer switched on (in memory only, with MuPDF's `pdf_enable_layer`) and
+  with a word broken over two lines by a hyphen joined, and blacked out wherever it is found.
+- Comments and links that mention it are deleted wherever they are; form fields that hold it are deleted
+  (a shown field gets a box where it was), and removed from the form's field list.
+- Bookmarks are deleted, and document properties that mention it.
+Text is compared by its letters and digits only, so "CH93 0076" also matches "ch930076" in a web address.
+
+Every copy also leaves out what a reader never shows on a page: document scripts, private application
+data (`/PieceInfo`), the metadata block, and the tags for screen readers with their alternative and
+replacement texts.
+
 The worker then writes the result to a new file, in one request, so nothing is written if the blacking
-out fails. Content was removed, so the save rewrites the whole file and leaves nothing of the old bytes.
-The window refuses the original's own name, and the tab then shows the new copy. The window
-(`app/redact.rs`) marks areas by dragging a box, by a text (every place it appears), or the same box on
+out fails (and the document in the window goes back to how it was if the save fails). Content was
+removed, so the save rewrites the whole file and leaves nothing of the old bytes. Then the written copy is
+searched for every marked text, on the pages and in every object of the file but pictures
+(`Engine::find_left`); if one is still found, the window says where and not to send the copy. The window
+refuses the original's own name, and the tab then shows the new copy. The window (`app/redact.rs`) marks
+areas by dragging a box, by a text (every place it appears, also on hidden layers), or the same box on
 every page, for a statement's list of payments.
 
 ## Helper processes
@@ -204,6 +230,12 @@ output.
   runs every tool: `get_document_info`, `get_pages`, `search`, `go_to_page`, `rotate_pages`,
   `delete_pages`, `add_note`, `highlight_text`, `place_signature`, `get_form_fields`, `fill_form_field`.
   Changes made this way are ordinary edits that undo takes back.
+- **The user allows every change.** A document can carry text written to the assistant, so a stranger's
+  PDF could otherwise make it change the document. Before `rotate_pages`, `delete_pages`, `add_note`,
+  `highlight_text`, `place_signature` or `fill_form_field` runs, the panel shows what the assistant wants
+  to do and the question that was asked, with "Allow", "Allow all for this question" and "Don't allow".
+  Deleting pages and placing a signature ask every time, even after "Allow all". Reading tools
+  (`get_document_info`, `get_pages`, `search`, `go_to_page`, `get_form_fields`) do not ask.
 - **The key** is kept in the Windows credential store, never in a file.
 
 ## What is stored, and where
@@ -261,7 +293,8 @@ counting across minor versions, so 1.1 starts at 1.1.43, not 1.1.0.
 
 - **Automated tests:** `cargo test --release`. `docs/TEST-REPORT.md` has the current results.
 - **Scripted runs:** the reader can drive itself. `--script "page=3;find=text;…"` runs steps,
-  `--screenshot file.ppm` saves the window and exits, `--size 1440x810` sets the window, `--zoom 2`
+  `--screenshot file.ppm` saves the window and exits (the assistant's change questions are answered with
+  `assistantanswer=allow|all|deny` before asking, or `answer=…` to press a button on a waiting one), `--size 1440x810` sets the window, `--zoom 2`
   draws everything twice as large as the screen's own scaling (so a 100 % screen gives the same picture as
   a 200 % one), `--bench` prints time to first page and memory. The Store screenshots are made this way.
 - **Developer tools** in `crates/core/examples`: `render` (a page to a picture), `svg2rgba`, and others.
@@ -277,8 +310,8 @@ counting across minor versions, so 1.1 starts at 1.1.43, not 1.1.0.
 - Tabs reopen their file when switched to; search results and the assistant's conversation do not
   survive a tab switch.
 - The undo history starts over on save.
-- Blacking out works on what is on the pages. Bookmarks, the document's title and other properties, and
-  files attached to the PDF are left as they are.
+- Blacking out does not change files attached to the PDF; the check of the written copy reports a marked
+  text found in one. Bookmarks and properties are looked at only for texts given to "Mark everywhere".
 - The installer (not the Store package) needs the Visual C++ runtime to be present on the computer.
 
 More detail on these, with numbers, is in `PLAN.md` under "Known gaps".

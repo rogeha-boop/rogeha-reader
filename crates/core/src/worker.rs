@@ -89,10 +89,13 @@ pub enum Request {
     SignDocument { target: Option<PathBuf>, p12: Vec<u8>, password: String, options: SignOptions },
     /// Send the document's digital signatures now, and again after every change.
     ListSignatures,
-    /// Black out these areas for good and write the result to `target` (a new file); answered
-    /// with [`Event::Redacted`]. Nothing is written when the redaction fails.
-    Redact { areas: Vec<RedactArea>, target: PathBuf },
-    /// Every place a text occurs, for marking it to black out; answered with [`Event::FoundAll`].
+    /// Black out these areas for good, and everything that holds one of `terms` (the texts given
+    /// to "Mark everywhere"), and write the result to `target` (a new file); answered with
+    /// [`Event::Redacted`], which says where a term could still be found in the copy. Nothing is
+    /// written when the redaction fails.
+    Redact { areas: Vec<RedactArea>, terms: Vec<String>, target: PathBuf },
+    /// Every place a text occurs, also on hidden layers and across a hyphen at a line end, for
+    /// marking it to black out; answered with [`Event::FoundAll`].
     FindAll { query: String },
     Close,
 }
@@ -415,21 +418,29 @@ fn handle(st: &mut State, req: Request, emit: &impl Fn(Event) -> bool) -> bool {
             emit(Event::SearchResults { query, hits })
         }
         Request::FindAll { query } => {
-            let Some(engine) = &st.engine else { return true };
-            let hits = find_all(engine, &query);
+            let Some(engine) = st.engine.as_mut() else { return true };
+            let hits = engine.find_everywhere(&query);
             emit(Event::FoundAll { query, hits })
         }
-        Request::Redact { areas, target } => {
+        Request::Redact { areas, terms, target } => {
             let Some(engine) = st.engine.as_mut() else {
                 return emit(Event::Error("No document is open".into()));
             };
-            let report = match engine.edit(|e| e.redact(&areas)) {
+            let mut report = match engine.edit(|e| e.redact_for_sending(&areas, &terms)) {
                 Ok(report) => report,
                 Err(e) => return emit(Event::Error(e)),
             };
             match engine.save(Some(&target)) {
-                Ok(path) => changed(st, emit) && emit(Event::Redacted { path, report }),
-                Err(e) => changed(st, emit) && emit(Event::Error(e)),
+                Ok(path) => {
+                    // Check the written copy, so the person knows before sending it.
+                    report.left = engine.find_left(&terms);
+                    changed(st, emit) && emit(Event::Redacted { path, report })
+                }
+                Err(e) => {
+                    // Nothing was written: the document in the window goes back to how it was.
+                    let _ = engine.undo();
+                    changed(st, emit) && emit(Event::Error(e))
+                }
             }
         }
         Request::PageText { page } => {
