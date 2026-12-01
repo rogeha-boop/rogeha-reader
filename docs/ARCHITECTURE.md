@@ -3,7 +3,7 @@
 How the reader is built and why. This document describes the code as it is; keep it true with every
 build (see "Keeping this document current" at the end).
 
-Last updated for version 1.1.57 (1 December 2026). The version in the Microsoft Store is 1.1.47
+Last updated for version 1.1.58 (1 December 2026). The version in the Microsoft Store is 1.1.47
 (published 1 December 2026); `package/store-listing.md` keeps the list of Store versions.
 
 ## In one paragraph
@@ -94,7 +94,7 @@ is opened as "<name> (recovered).pdf" next to the original, which stays as it is
 each signature, whether what was signed is unchanged, whether the certificate is self-made (anyone can
 make one with any name), and whether something was added after signing; then it compares the file as it
 was signed with the file now and names what was added (pages, changes to what a page shows, comments or
-markup, form entries, a further signature). The status bar then says "Signed, then changed" in the
+markup, form entries, a further signature; a turned or re-cut page counts as a change to what it shows). The status bar then says "Signed, then changed" in the
 warning colour. A change inside the signed part makes the signature "not valid". Only RSA keys are
 handled: the reader does not sign with an elliptic-curve certificate, and a signature made with one is
 shown as "cannot be checked in this version", with the signer's name. Compressing or blacking out writes
