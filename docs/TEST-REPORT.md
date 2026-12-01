@@ -6,10 +6,10 @@ and checks by hand is kept by people: change it when such a check is done or a k
 
 | | |
 | --- | --- |
-| Version tested | 1.1.54 (commit `ee7bd39`, plus changes not yet committed) |
+| Version tested | 1.1.55 (commit `b037317`, plus changes not yet committed) |
 | Date | 1 December 2026 |
 | Command | `cargo test --release` |
-| Result | **All 61 automated tests passed** |
+| Result | **All 63 automated tests passed** |
 
 The version above is the build the tests ran on. Committing this report adds one to the build number.
 
@@ -22,8 +22,8 @@ The version above is the build the tests ran on. Committing this report adds one
 | tests\damaged.rs (target\release\deps\damaged-16a3a9de83d7622d.exe) | 1 | 1 | 0 |
 | tests\failed_save.rs (target\release\deps\failed_save-fe55f5fb0385fd22.exe) | 1 | 1 | 0 |
 | Engine, on real documents | 28 | 28 | 0 |
-| Reader | 21 | 21 | 0 |
-| **All** | **61** | **61** | **0** |
+| Reader | 23 | 23 | 0 |
+| **All** | **63** | **63** | **0** |
 
 ### Assistant
 
@@ -125,6 +125,8 @@ Page store, printing, dark pages, the assistant's citations, page layout (crates
 | Dark pages flip lightness and keep hue | passed |
 | Boxes stay on the page and keep their shape | passed |
 | Saved signatures survive a restart | passed |
+| A cancel before the start ends the helper at once | passed |
+| Cancel ends a running helper | passed |
 | Spreads pair pages the way a magazine does | passed |
 | Blending keeps white white and hits the endpoints | passed |
 
@@ -172,6 +174,7 @@ each line says which build it was done on.
 | Black out on a scan with recognised text (the audit's `scan-ocr.pdf`): a box over the IBAN line and "Mark everywhere" for the name | Script steps; the copy's text read and checked with `inspect_pdf.py` | 1.1.54 | The name is gone from the whole file; the IBAN is gone where it was boxed and stays where it is printed a second time lower down, outside the box |
 | Memory at the highest zoom (800 %): the audit's 221 MB scanned file, pages 1 to 8, in a 3800 x 2000 window drawn as on a 200 % screen | Peak working set of the process | 1.1.54 | 218 MB at 800 %, 217 MB at Fit page; a small scan 133 MB |
 | Two readers remembering signatures at the same moment | The test `saved_signatures_survive_a_restart` now races two writers, 20 rounds | 1.1.54 | Before the lock file, the test failed in the first round; with it, all six signatures are kept every round |
+| Cancel: compressing the 221 MB scanned file, and recognising text in a made-up 30-page scan without text, each cancelled after 2 or 3 seconds | Script steps `compress` / `ocr`, then `cancel=2` / `cancel=3`; the helper process watched; the folder listed; the window looked at | 1.1.55 | Both helpers were running and were ended; no copy and no working copies left; the window says "Cancelled. No copy was written; the original is unchanged." Without `cancel`, both still finish (31 words recognised on `scan.pdf`) |
 
 ## Measurements
 
@@ -204,7 +207,8 @@ Things no test covers and nobody has tried by hand. Each is a risk until someone
 - Which key the assistant sends after a change of address was read in the code, not run: the saved Windows
   credentials were not touched.
 - Scrolling by hand since pages are kept packed (a stutter when a page scrolls into view would show here).
-- The Compress window by hand, including its new messages.
+- The Compress window by hand, including its new messages and the Cancel button clicked with the mouse (pressed by
+  script).
 - Text recognition (OCR) from the Store package.
 - The reader's icon in Explorer and the Start menu, and the Default apps page.
 - "Make default viewer" from the Store package.
@@ -215,8 +219,6 @@ Things no test covers and nobody has tried by hand. Each is a risk until someone
 - Blacking out does not change attached files. The search of the written copy reports a marked text found in
   one (as "a place inside the file"), so the person is warned before sending it. Bookmarks and properties go
   only when they mention a text given to "Mark everywhere"; a box dragged by hand does not look at them.
-- Compressing and text recognition have no Cancel and no time limit: a helper that hangs keeps its window
-  waiting until the reader is closed.
 - The reader neither signs with nor checks elliptic-curve certificates (many national ID cards use them).
 - In a compressed file, the transparency mask of a reduced picture stays at its full size.
 <!-- by hand: end -->

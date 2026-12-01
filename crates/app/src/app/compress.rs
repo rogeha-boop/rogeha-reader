@@ -8,6 +8,7 @@ use std::sync::mpsc::{self, Receiver};
 use rogeha_core::Preset;
 
 use super::ReaderApp;
+use super::stopper::Stopper;
 
 pub(super) enum Outcome {
     Done {
@@ -22,18 +23,21 @@ pub(super) enum Outcome {
         output: PathBuf,
     },
     Failed(String),
+    /// Cancel was pressed; nothing was written.
+    Cancelled,
 }
 
 pub(super) struct CompressUi {
     pub open: bool,
     preset: Preset,
     running: Option<(Receiver<Outcome>, PathBuf)>,
+    stopper: Stopper,
     outcome: Option<Outcome>,
 }
 
 impl Default for CompressUi {
     fn default() -> Self {
-        Self { open: false, preset: Preset::Balanced, running: None, outcome: None }
+        Self { open: false, preset: Preset::Balanced, running: None, stopper: Stopper::default(), outcome: None }
     }
 }
 
@@ -80,7 +84,7 @@ pub(super) fn remove_old_working_copies<'a>(folders: impl Iterator<Item = &'a st
     }
 }
 
-fn run_helper(input: PathBuf, output: PathBuf, preset: Preset) -> Outcome {
+fn run_helper(input: PathBuf, output: PathBuf, preset: Preset, stopper: &Stopper) -> Outcome {
     let exe = match std::env::current_exe() {
         Ok(exe) => exe,
         Err(e) => return Outcome::Failed(e.to_string()),
@@ -94,11 +98,18 @@ fn run_helper(input: PathBuf, output: PathBuf, preset: Preset) -> Outcome {
         cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
     }
     crate::agent_host::keep_files_out_of_helpers();
-    let result = match cmd.output() {
+    let mut stdout = match stopper.start(&mut cmd) {
         Ok(out) => out,
         Err(e) => return Outcome::Failed(format!("Could not start the compressor: {e}")),
     };
-    let line = String::from_utf8_lossy(&result.stdout);
+    let mut written = Vec::new();
+    let _ = std::io::Read::read_to_end(&mut stdout, &mut written);
+    stopper.finish();
+    if stopper.cancelled() {
+        remove_working_copies(&output);
+        return Outcome::Cancelled;
+    }
+    let line = String::from_utf8_lossy(&written);
     let Some(v) = line.lines().last().and_then(|l| serde_json::from_str::<serde_json::Value>(l).ok()) else {
         // The helper stopped without an answer: MuPDF gave up on the file, or it was ended.
         remove_working_copies(&output);
@@ -151,8 +162,10 @@ impl ReaderApp {
         let preset = self.compress.preset;
         let ctx = ctx.clone();
         let out = output.clone();
+        let stopper = Stopper::default();
+        self.compress.stopper = stopper.clone();
         std::thread::spawn(move || {
-            let _ = tx.send(run_helper(input, out, preset));
+            let _ = tx.send(run_helper(input, out, preset, &stopper));
             ctx.request_repaint();
         });
         self.compress.outcome = None;
@@ -209,6 +222,9 @@ impl ReaderApp {
                         ui.spinner();
                         ui.label("Compressing… large scans can take a minute.");
                     });
+                    if ui.button("Cancel").clicked() {
+                        self.compress.stopper.cancel();
+                    }
                 } else if ui.button("Compress and save a copy…").clicked() {
                     start = true;
                 }
@@ -256,6 +272,10 @@ impl ReaderApp {
                         ui.separator();
                         ui.colored_label(ui.visuals().error_fg_color, message);
                     }
+                    Some(Outcome::Cancelled) => {
+                        ui.separator();
+                        ui.label("Cancelled. No copy was written; the original is unchanged.");
+                    }
                     None => {}
                 }
             });
@@ -273,5 +293,12 @@ impl ReaderApp {
     /// For scripted checks: is a compression still running?
     pub(super) fn compress_busy(&self) -> bool {
         self.compress.running.is_some()
+    }
+
+    /// End a compression that is running (the window's Cancel button, and the script step `cancel`).
+    pub(super) fn cancel_compress(&self) {
+        if self.compress.running.is_some() {
+            self.compress.stopper.cancel();
+        }
     }
 }

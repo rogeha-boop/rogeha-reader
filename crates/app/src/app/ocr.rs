@@ -10,6 +10,7 @@ use std::process::{Command, Stdio};
 use std::sync::mpsc::{self, Receiver, Sender};
 
 use super::ReaderApp;
+use super::stopper::Stopper;
 
 /// (Tesseract code, name shown). The "fast" models from the Tesseract project, a few MB each.
 const LANGUAGES: [(&str, &str); 8] = [
@@ -56,6 +57,8 @@ enum Msg {
     Progress(usize, usize),
     Done { recognised: u64, with_text: u64, words: u64, output: PathBuf },
     Failed(String),
+    /// Cancel was pressed; nothing was written.
+    Cancelled,
     Downloaded(Result<(), String>),
 }
 
@@ -63,6 +66,7 @@ pub(super) struct OcrUi {
     pub open: bool,
     chosen: [bool; LANGUAGES.len()],
     running: Option<Receiver<Msg>>,
+    stopper: Stopper,
     downloading: bool,
     progress: (usize, usize),
     outcome: Option<Msg>,
@@ -72,7 +76,7 @@ impl Default for OcrUi {
     fn default() -> Self {
         let mut chosen = [false; LANGUAGES.len()];
         chosen[0] = true;
-        Self { open: false, chosen, running: None, downloading: false, progress: (0, 0), outcome: None }
+        Self { open: false, chosen, running: None, stopper: Stopper::default(), downloading: false, progress: (0, 0), outcome: None }
     }
 }
 
@@ -152,7 +156,7 @@ mod fingerprint_tests {
     }
 }
 
-fn run_helper(input: PathBuf, output: PathBuf, language: String, tx: &Sender<Msg>, wake: &dyn Fn()) -> Msg {
+fn run_helper(input: PathBuf, output: PathBuf, language: String, stopper: &Stopper, tx: &Sender<Msg>, wake: &dyn Fn()) -> Msg {
     let exe = match std::env::current_exe() {
         Ok(exe) => exe,
         Err(e) => return Msg::Failed(e.to_string()),
@@ -161,12 +165,12 @@ fn run_helper(input: PathBuf, output: PathBuf, language: String, tx: &Sender<Msg
     cmd.arg("--ocr").arg(&input).arg(&output).arg(&language).arg(data_dir());
     cmd.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null());
     crate::agent_host::keep_files_out_of_helpers();
-    let mut child = match quiet(&mut cmd).spawn() {
-        Ok(c) => c,
+    let stdout = match stopper.start(quiet(&mut cmd)) {
+        Ok(out) => out,
         Err(e) => return Msg::Failed(format!("Could not start text recognition: {e}")),
     };
     let mut last = None;
-    if let Some(stdout) = child.stdout.take() {
+    {
         for line in BufReader::new(stdout).lines().map_while(Result::ok) {
             let Ok(v) = serde_json::from_str::<serde_json::Value>(&line) else { continue };
             if let (Some(page), Some(of)) = (v["page"].as_u64(), v["of"].as_u64()) {
@@ -177,7 +181,11 @@ fn run_helper(input: PathBuf, output: PathBuf, language: String, tx: &Sender<Msg
             }
         }
     }
-    let _ = child.wait();
+    stopper.finish();
+    if stopper.cancelled() {
+        let _ = std::fs::remove_file(&output);
+        return Msg::Cancelled;
+    }
     match last {
         Some(v) if v["ok"].as_bool() == Some(true) => Msg::Done {
             recognised: v["recognised"].as_u64().unwrap_or(0),
@@ -232,9 +240,11 @@ impl ReaderApp {
         let language = self.ocr_language();
         let (tx, rx) = mpsc::channel();
         let ctx = ctx.clone();
+        let stopper = Stopper::default();
+        self.ocr.stopper = stopper.clone();
         std::thread::spawn(move || {
             let wake = || ctx.request_repaint();
-            let result = run_helper(input, output, language, &tx, &wake);
+            let result = run_helper(input, output, language, &stopper, &tx, &wake);
             let _ = tx.send(result);
             wake();
         });
@@ -331,6 +341,9 @@ impl ReaderApp {
                             ui.label("Starting…");
                         }
                     });
+                    if ui.button("Cancel").clicked() {
+                        self.ocr.stopper.cancel();
+                    }
                 } else if !any_chosen {
                     ui.label("Choose at least one language.");
                 } else if !missing.is_empty() {
@@ -364,6 +377,10 @@ impl ReaderApp {
                         ui.separator();
                         ui.colored_label(ui.visuals().error_fg_color, message);
                     }
+                    Some(Msg::Cancelled) => {
+                        ui.separator();
+                        ui.label("Cancelled. No copy was written; the original is unchanged.");
+                    }
                     _ => {}
                 }
             });
@@ -395,5 +412,13 @@ impl ReaderApp {
     /// For scripted checks: is OCR (or a language download) still running?
     pub(super) fn ocr_busy(&self) -> bool {
         self.ocr.running.is_some()
+    }
+
+    /// End text recognition that is running (the window's Cancel button, and the script step
+    /// `cancel`). A language download is not a helper and runs to its end.
+    pub(super) fn cancel_ocr(&self) {
+        if self.ocr.running.is_some() && !self.ocr.downloading {
+            self.ocr.stopper.cancel();
+        }
     }
 }

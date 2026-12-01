@@ -30,6 +30,7 @@ mod recovery;
 mod redact;
 mod session;
 mod sign;
+mod stopper;
 
 /// PDF points (1/72") to screen pixels at 100% zoom (96 dpi).
 const PT_TO_PX: f32 = 96.0 / 72.0;
@@ -134,6 +135,8 @@ pub struct ReaderApp {
     dev: DevOptions,
     dev_steps: Vec<String>,
     dev_wait: u32,
+    /// When a scripted `cancel` step started waiting for its moment.
+    dev_cancel_since: Option<Instant>,
     worker: Worker,
     doc: Option<DocInfo>,
     opening: bool,
@@ -225,6 +228,7 @@ impl ReaderApp {
             dev,
             dev_steps,
             dev_wait: 0,
+            dev_cancel_since: None,
             worker,
             doc: None,
             opening: false,
@@ -1567,6 +1571,21 @@ impl ReaderApp {
         {
             log::line(&format!("Script stopped: no document is open ({} steps left)", self.dev_steps.len()));
             self.dev_steps.clear();
+        }
+        // cancel=<seconds>: press Cancel on a running compression or text recognition after that
+        // long (one second by default). Any other step waits until they are done.
+        if let Some(step) = self.dev_steps.last().filter(|s| *s == "cancel" || s.starts_with("cancel=")) {
+            if self.compress_busy() || self.ocr_busy() {
+                let wait = step.strip_prefix("cancel=").and_then(|s| s.parse::<f32>().ok()).unwrap_or(1.0);
+                let since = *self.dev_cancel_since.get_or_insert_with(Instant::now);
+                if since.elapsed().as_secs_f32() >= wait {
+                    self.dev_steps.pop();
+                    self.dev_cancel_since = None;
+                    self.cancel_compress();
+                    self.cancel_ocr();
+                }
+                return;
+            }
         }
         let idle = (self.doc.is_some() || self.session.password.is_some() || self.dev_steps.last().map_or(true, waits_for_file))
             && !self.print_busy

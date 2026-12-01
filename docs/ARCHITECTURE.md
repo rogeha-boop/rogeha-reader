@@ -3,7 +3,7 @@
 How the reader is built and why. This document describes the code as it is; keep it true with every
 build (see "Keeping this document current" at the end).
 
-Last updated for version 1.1.55 (1 December 2026). The version in the Microsoft Store is 1.1.47
+Last updated for version 1.1.56 (1 December 2026). The version in the Microsoft Store is 1.1.47
 (published 1 December 2026); `package/store-listing.md` keeps the list of Store versions.
 
 ## In one paragraph
@@ -154,6 +154,7 @@ UI afresh takes the same time (about 6 ms a frame). Frames are drawn only when s
 | `sign.rs`, `dsign.rs` | Signing by hand; signing with a certificate and checking signatures |
 | `print.rs` | Printing (see below) |
 | `compress.rs`, `ocr.rs` | The Compress and Recognise text windows; both start a helper process |
+| `stopper.rs` | Cancel for those helpers (see "Helper processes") |
 | `redact.rs` | The Black out window: marking boxes by dragging, by text, or on every page |
 | `assistant.rs` | The assistant panel; runs the tools the assistant asks for |
 | `about.rs` | About, and the address of the Feature overview page (opened by the toolbar button only) |
@@ -258,6 +259,12 @@ A helper prints one line of JSON with its result. If it ends without one, the wi
 file could not be processed, removes the compressor's working copies (`<name>.pdf.rr-1` to `.rr-5`)
 and keeps running. Working copies older than a day that a helper or a save left in the folders of
 recent files are removed at the next start.
+
+While a compression or a text recognition runs, its window has a **Cancel** button. The thread that waits
+for the helper keeps it in a `Stopper` (`stopper.rs`); Cancel ends the process, and the window removes
+the half-written copy and the working copies and says that nothing was written. There is no time limit:
+a large scan may take minutes, and the person decides. A language download is not a helper and runs to
+its end. The script step `cancel=<seconds>` presses Cancel that long after the work started.
 
 ## The assistant (`crates/agent`)
 
@@ -384,7 +391,6 @@ names them.
 - The undo history starts over on save.
 - Blacking out does not change files attached to the PDF; the check of the written copy reports a marked
   text found in one. Bookmarks and properties are looked at only for texts given to "Mark everywhere".
-- Compressing and text recognition have no Cancel and no time limit.
 
 More detail on these, with numbers, is in `PLAN.md` under "Known gaps".
 
