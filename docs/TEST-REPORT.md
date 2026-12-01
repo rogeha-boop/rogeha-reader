@@ -186,9 +186,8 @@ Things no test covers and nobody has tried by hand. Each is a risk until someone
 - Scrolling by hand since pages are kept packed (a stutter when a page scrolls into view would show here).
 - The Compress window by hand, including its new messages.
 - Text recognition (OCR) from the Store package.
-- The installer's final message, the reader's icon in Explorer and the Start menu, and the Default apps page.
+- The reader's icon in Explorer and the Start menu, and the Default apps page.
 - "Make default viewer" from the Store package.
-- The installer on a freshly installed Windows without the Visual C++ runtime.
 - macOS and Linux: never built.
 
 ## Known problems in this build
@@ -196,10 +195,8 @@ Things no test covers and nobody has tried by hand. Each is a risk until someone
 - Blacking out does not change attached files. The search of the written copy reports a marked text found in
   one (as "a place inside the file"), so the person is warned before sending it. Bookmarks and properties go
   only when they mention a text given to "Mark everywhere"; a box dragged by hand does not look at them.
-- Windows shows a freshly installed reader in its "Select an app" list only after it has been picked once
-  through "Choose an app on your PC" (the installer; the Store package does not have this).
-- The installer is not code-signed, so SmartScreen may warn. It still needs the Visual C++ runtime: MuPDF is
-  built through MSBuild, whose build has no switch for a built-in C runtime yet.
+>>>
+
 - In scripted runs, `find=` stalls on some damaged files instead of finishing (from the audit; not looked into).
 - In a compressed file, the transparency mask of a reduced picture stays at its full size.
 <!-- by hand: end -->

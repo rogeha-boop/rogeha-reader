@@ -36,7 +36,7 @@ rogeha-reader.exe  (crates/app)                       rogeha-agent.exe  (crates/
 | `crates/core` (`rogeha-core`) | a library | Everything about documents, with no GUI: the engine, the worker thread, and the page operations |
 | `crates/app` (`rogeha-reader`) | `rogeha-reader.exe` | The window, and the helper modes of the same program |
 | `crates/agent` (`rogeha-agent`) | `rogeha-agent.exe` | The assistant, started only when its panel is opened |
-| `crates/setup` (`rogeha-setup`) | `rogeha-reader-setup.exe` | The installer: one file that carries the other two |
+| `crates/setup` (`rogeha-setup`) | `rogeha-reader-setup.exe` | An installer that carries the other two; for internal testing only (see "Installing") |
 
 The workspace builds the first three by default. The installer is built on request, after them, because
 it embeds their program files.
@@ -312,7 +312,10 @@ itself sends nothing: the tag is part of the address the browser opens, and only
 
 ## Installing
 
-Two ways, from the same program files:
+The reader is offered to people **only through the Microsoft Store** (decided 1 December 2026). The
+Store signs the package, installs the Visual C++ runtime with it and updates it, so the reader needs no
+code signing of its own, no built-in C runtime and no update check. No program file is published
+anywhere else.
 
 - **The Microsoft Store package** (`tools/package.ps1`, `package/AppxManifest.xml`): an MSIX with the
   reader and the assistant. The manifest declares the file types and the Visual C++ runtime dependency.
@@ -326,11 +329,13 @@ Two ways, from the same program files:
   (`RogehaStudio.RogehaReaderTest`), so it installs beside the Store app, signed with a test
   certificate, and with its own pictures (`package/Assets-test`): the same icon with orange strata
   where the Store app's are blue, so the two are told apart at a glance.
-- **The installer** (`crates/setup`): copies the two programs into
+- **The installer** (`crates/setup`), internal only: copies the two programs into
   `%LOCALAPPDATA%\Programs\Rogeha Reader` for the current user and has the reader register itself
   (`install.rs`): "Open with" for its file types, an entry under Installed apps, a Start menu shortcut.
+  It is kept for testing on a computer without the Store; it is not signed and needs the Visual C++
+  runtime.
 
-Windows does not let a program make itself the default viewer; both ways open the Default apps page.
+Windows does not let a program make itself the default viewer; the reader opens the Default apps page.
 
 ## Versions
 
@@ -368,8 +373,8 @@ names them.
 - The undo history starts over on save.
 - Blacking out does not change files attached to the PDF; the check of the written copy reports a marked
   text found in one. Bookmarks and properties are looked at only for texts given to "Mark everywhere".
-- The installer (not the Store package) needs the Visual C++ runtime to be present on the computer, and
-  is not code-signed. MuPDF is built through MSBuild, whose build has no switch for a built-in C runtime.
+>>>
+
 
 More detail on these, with numbers, is in `PLAN.md` under "Known gaps".
 

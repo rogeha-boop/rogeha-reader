@@ -158,25 +158,16 @@ tour, `package/store-shot-samples/rogeha-reader-tour.pdf`.
 The **Feature overview** button beside About opens the reader's page on rogehastudio.com in the browser. It is
 the only button that goes online by itself.
 
-## Installer (Windows)
+**Only through the Microsoft Store.** The reader is offered to people only as the Store app (decided
+1 December 2026): the Store signs it, installs the Visual C++ runtime with it and keeps it up to date. No
+program file or installer is published anywhere else.
 
-```
-cargo build --release
-cargo build --release -p rogeha-setup
-```
+Windows does not let a program make itself the default viewer. **Tools > Make Rogeha Reader the default
+PDF viewer** opens the Default apps page on the reader's entry; you confirm the choice there.
 
-The second command makes `target/release/rogeha-reader-setup.exe`, one file that carries the
-reader and its assistant. It installs for the current user only (no administrator rights) into
-`%LOCALAPPDATA%\Programs\Rogeha Reader`, adds a Start menu shortcut, "Open with" for PDF, EPUB,
-CBZ, XPS, FB2 and MOBI, and an entry under Installed apps to remove it again.
+### The installer (internal only)
 
-Windows does not let a program make itself the default viewer. The installer, and
-**Tools > Make Rogeha Reader the default PDF viewer** in the reader, open the Default apps page on
-the reader's entry; you confirm the choice there. The installer is not code-signed yet, so
-SmartScreen may ask before running it.
-
-On current Windows 11 builds the "Select an app" window may not offer a freshly installed
-Rogeha Reader, although it is registered for the file types. In that case right-click a PDF,
-choose **Open with > Choose another app > Choose an app on your PC**, pick `rogeha-reader.exe` in
-`%LOCALAPPDATA%\Programs\Rogeha Reader`, and confirm with **Always**. After that Windows lists
-the reader. Repeat once for EPUB if you want it there too.
+`cargo build --release -p rogeha-setup` makes `target/release/rogeha-reader-setup.exe`, which installs
+the reader for the current user into `%LOCALAPPDATA%\Programs\Rogeha Reader`. It is kept for testing on
+a computer without the Store and is not given to anyone. It is not code-signed and needs the Visual
+C++ runtime on the computer.
