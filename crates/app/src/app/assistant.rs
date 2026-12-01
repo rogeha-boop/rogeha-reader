@@ -55,6 +55,37 @@ pub(super) struct AssistantUi {
     key_input: String,
     /// Send this as soon as the agent is ready (scripted checks).
     pub queued: Option<String>,
+    /// The question being answered, shown when the assistant asks to change the document.
+    question: String,
+    /// The user allowed every change for the question being answered (signatures and
+    /// deleting pages still ask each time).
+    allow_all: bool,
+    /// Scripted checks: answer the change questions with this instead of showing them
+    /// ("allow", "all" or "deny").
+    pub scripted_answer: Option<String>,
+    /// A change the assistant wants to make, waiting for the user's answer in the panel.
+    approval: Option<Approval>,
+    /// The user just allowed the change in `approval`: run it once.
+    granted: bool,
+}
+
+/// A tool call that changes the document, held until the user allows it or not.
+struct Approval {
+    id: String,
+    name: String,
+    input: Value,
+    /// What it does, as in "The assistant wants to {change}".
+    change: String,
+    /// Asks even after "Allow all" (deleting pages, placing a signature).
+    always: bool,
+}
+
+/// The answer to "may the assistant make this change?"
+enum May {
+    Yes,
+    No,
+    /// The question is now shown in the panel; the tool runs (or not) when it is answered.
+    Asked,
 }
 
 impl Default for AssistantUi {
@@ -76,6 +107,11 @@ impl Default for AssistantUi {
             has_key: false,
             key_input: String::new(),
             queued: None,
+            question: String::new(),
+            allow_all: false,
+            scripted_answer: None,
+            approval: None,
+            granted: false,
         }
     }
 }
@@ -162,6 +198,9 @@ impl ReaderApp {
             return;
         }
         let context = self.assistant_context();
+        // Permission to change the document is given per question.
+        self.assistant.question = text.clone();
+        self.assistant.allow_all = false;
         self.assistant.log.push(Line::User(text.clone()));
         self.assistant.busy = true;
         self.agent_send(json!({ "type": "ask", "text": text, "context": context }));
@@ -172,10 +211,53 @@ impl ReaderApp {
         self.assistant.host = None;
         self.assistant.busy = false;
         self.assistant.pending = None;
+        self.assistant.approval = None;
         self.assistant.log.push(Line::Activity("Stopped. The conversation starts fresh.".into()));
     }
 
     // ---------------------------------------------------------------- the tools
+
+    /// May the assistant make this change? `change` says what, as in "The assistant wants to
+    /// {change}". A document can carry text written to the assistant, so a stranger's PDF could
+    /// otherwise make it fill in fields or place a signature unasked: every change waits for the
+    /// user's answer in the panel, unless they allowed all changes for this question. `always`
+    /// changes (deleting pages, placing a signature) ask even then.
+    fn assistant_may(&mut self, id: &str, name: &str, input: &Value, change: String, always: bool) -> May {
+        if std::mem::take(&mut self.assistant.granted) || (self.assistant.allow_all && !always) {
+            return May::Yes;
+        }
+        if let Some(answer) = self.assistant.scripted_answer.clone() {
+            return match answer.as_str() {
+                "all" => {
+                    self.assistant.allow_all = true;
+                    May::Yes
+                }
+                "allow" => May::Yes,
+                _ => {
+                    self.assistant.log.push(Line::Activity(format!("You did not allow it to {change}.")));
+                    May::No
+                }
+            };
+        }
+        self.assistant.approval = Some(Approval { id: id.to_owned(), name: name.to_owned(), input: input.clone(), change, always });
+        May::Asked
+    }
+
+    /// The user answered the question in the panel.
+    pub(super) fn assistant_answer(&mut self, allow: bool, all: bool) {
+        let Some(asked) = self.assistant.approval.take() else { return };
+        if !allow {
+            self.assistant.log.push(Line::Activity(format!("You did not allow it to {}.", asked.change)));
+            let what = if asked.name == "place_signature" { "placing their signature" } else { "this change" };
+            return self.tool_result(&asked.id, format!("The user did not allow {what}."), false);
+        }
+        if all && !asked.always {
+            self.assistant.allow_all = true;
+        }
+        self.assistant.granted = true;
+        self.run_tool(asked.id, &asked.name, &asked.input);
+        self.assistant.granted = false;
+    }
 
     fn run_tool(&mut self, id: String, name: &str, input: &Value) {
         let Some(doc) = &self.doc else {
@@ -243,6 +325,11 @@ impl ReaderApp {
                     _ if ![90, 180, 270].contains(&degrees) => self.tool_result(&id, "degrees must be 90, 180 or 270.", true),
                     Err(e) => self.tool_result(&id, e, true),
                     Ok(pages) => {
+                        match self.assistant_may(&id, name, input, format!("turn page(s) {} by {degrees} degrees", numbers(&pages)), false) {
+                            May::Yes => {}
+                            May::No => return self.tool_result(&id, "The user did not allow this change.", false),
+                            May::Asked => return,
+                        }
                         let done = format!("Rotated page(s) {} by {degrees} degrees. Not saved yet.", numbers(&pages));
                         activity(self, format!("Rotating page(s) {}", numbers(&pages)));
                         self.worker.send(Request::Rotate { pages, delta: degrees as i32 });
@@ -253,16 +340,12 @@ impl ReaderApp {
             "delete_pages" => match page_list(input, count) {
                 Err(e) => self.tool_result(&id, e, true),
                 Ok(pages) => {
-                    // Deleting is the one action the user must approve each time.
-                    let answer = rfd::MessageDialog::new()
-                        .set_title("Delete pages")
-                        .set_description(format!(
-                            "The assistant wants to delete page(s) {}.\nThe file changes only when you save. Allow it?",
-                            numbers(&pages)
-                        ))
-                        .set_buttons(rfd::MessageButtons::YesNo)
-                        .show();
-                    if matches!(answer, rfd::MessageDialogResult::Yes) {
+                    // Deleting asks every time, even after "Allow all".
+                    let may = self.assistant_may(&id, name, input, format!("delete page(s) {}", numbers(&pages)), true);
+                    if matches!(may, May::Asked) {
+                        return;
+                    }
+                    if matches!(may, May::Yes) {
                         let done = format!("Deleted page(s) {}. Not saved yet.", numbers(&pages));
                         activity(self, format!("Deleting page(s) {}", numbers(&pages)));
                         self.worker.send(Request::Delete { pages });
@@ -276,6 +359,12 @@ impl ReaderApp {
                 Err(e) => self.tool_result(&id, e, true),
                 Ok(page) => {
                     let contents = input["text"].as_str().unwrap_or_default().to_owned();
+                    let short: String = contents.chars().take(120).collect();
+                    match self.assistant_may(&id, name, input, format!("add a note on page {}: \u{201c}{short}\u{201d}", page + 1), false) {
+                        May::Yes => {}
+                        May::No => return self.tool_result(&id, "The user did not allow this change.", false),
+                        May::Asked => return,
+                    }
                     activity(self, format!("Adding a note on page {}", page + 1));
                     self.worker.send(Request::AddNote { page, at: (36.0, 36.0), contents, author, color });
                     self.assistant.pending = Some((id, Pending::Edit(format!("Added a note on page {}.", page + 1))));
@@ -286,6 +375,11 @@ impl ReaderApp {
                 Ok(page) => {
                     let text = input["text"].as_str().unwrap_or_default().to_owned();
                     let comment = input["comment"].as_str().unwrap_or_default().to_owned();
+                    match self.assistant_may(&id, name, input, format!("highlight \u{201c}{text}\u{201d} on page {}", page + 1), false) {
+                        May::Yes => {}
+                        May::No => return self.tool_result(&id, "The user did not allow this change.", false),
+                        May::Asked => return,
+                    }
                     activity(self, format!("Highlighting \"{text}\" on page {}", page + 1));
                     let done = format!("Highlighted \"{text}\" on page {}.", page + 1);
                     self.worker.send(Request::HighlightText { page, text, author, comment, color });
@@ -305,6 +399,12 @@ impl ReaderApp {
                         _ => pw - w - 50.0,
                     };
                     let y = ph - h - 60.0;
+                    // A signature asks every time, even after "Allow all".
+                    match self.assistant_may(&id, name, input, format!("place your saved signature on page {}", page + 1), true) {
+                        May::Yes => {}
+                        May::No => return self.tool_result(&id, "The user did not allow placing their signature.", false),
+                        May::Asked => return,
+                    }
                     activity(self, format!("Placing your signature on page {}", page + 1));
                     self.worker.send(Request::StampSignature { page, rect: (x, y, x + w, y + h), art, ink });
                     self.assistant.pending = Some((id, Pending::Edit(format!("Placed the saved signature on page {}. Not saved yet.", page + 1))));
@@ -341,7 +441,13 @@ impl ReaderApp {
                 match field {
                     None => self.tool_result(&id, format!("There is no fillable field named \"{wanted}\". Use get_form_fields for the names."), true),
                     Some(f) => {
-                        activity(self, format!("Filling in \"{}\"", if f.label.is_empty() { &f.name } else { &f.label }));
+                        let label = if f.label.is_empty() { f.name.clone() } else { f.label.clone() };
+                        match self.assistant_may(&id, name, input, format!("fill in \u{201c}{label}\u{201d} with \u{201c}{value}\u{201d}"), false) {
+                            May::Yes => {}
+                            May::No => return self.tool_result(&id, "The user did not allow this change.", false),
+                            May::Asked => return,
+                        }
+                        activity(self, format!("Filling in \"{label}\""));
                         let request = match f.kind {
                             FieldKind::CheckBox | FieldKind::Radio => {
                                 Request::SetChecked { page: f.page, xref: f.xref, checked: !matches!(value.to_lowercase().as_str(), "off" | "no" | "false" | "") }
@@ -402,9 +508,10 @@ impl ReaderApp {
         }
     }
 
-    /// For scripted checks: is a question being answered (or about to be sent)?
+    /// For scripted checks: is a question being answered (or about to be sent)? Waiting for the
+    /// user to allow a change is not busy: the script goes on (and can take a picture of it).
     pub(super) fn assistant_busy(&self) -> bool {
-        self.assistant.busy || self.assistant.queued.is_some()
+        (self.assistant.busy && self.assistant.approval.is_none()) || self.assistant.queued.is_some()
     }
 
     // --------------------------------------------------------------------- UI
@@ -536,6 +643,38 @@ impl ReaderApp {
             ui.add_space(2.0);
         });
 
+        let mut answer: Option<(bool, bool)> = None;
+        if let Some(asked) = &self.assistant.approval {
+            egui::Panel::bottom("assistant-approval").show(ui, |ui| {
+                ui.add_space(6.0);
+                egui::Frame::group(ui.style()).stroke(egui::Stroke::new(1.5, ui.visuals().warn_fg_color)).show(ui, |ui| {
+                    ui.set_width(ui.available_width());
+                    ui.label(egui::RichText::new(format!("The assistant wants to {}.", asked.change)).strong());
+                    let mut question: String = self.assistant.question.chars().take(160).collect();
+                    if question.len() < self.assistant.question.len() {
+                        question.push('\u{2026}');
+                    }
+                    ui.label(egui::RichText::new(format!("You asked: \u{201c}{question}\u{201d}")).small().color(t.ink_muted));
+                    ui.label(
+                        egui::RichText::new("Allow only what you asked for: a document can contain hidden instructions to the assistant. Nothing is written to the file until you save.")
+                            .small()
+                            .color(t.ink_muted),
+                    );
+                    ui.horizontal_wrapped(|ui| {
+                        if ui.add(egui::Button::new(egui::RichText::new("Allow").color(t.on_steel)).fill(t.steel_500)).clicked() {
+                            answer = Some((true, false));
+                        }
+                        if !asked.always && ui.button("Allow all for this question").clicked() {
+                            answer = Some((true, true));
+                        }
+                        if ui.button("Don't allow").clicked() {
+                            answer = Some((false, false));
+                        }
+                    });
+                });
+            });
+        }
+
         egui::ScrollArea::vertical().auto_shrink([false, false]).stick_to_bottom(true).show(ui, |ui| {
             if self.assistant.log.is_empty() {
                 ui.label(egui::RichText::new("Ask a question about the document, or ask for something to be done: \"rotate all landscape pages\", \"highlight every mention of the deadline\", \"fill in my name\".").color(t.ink_muted));
@@ -586,6 +725,9 @@ impl ReaderApp {
         if let Some(page) = go_to {
             // A citation: Alt+Left comes back to where the reader was.
             self.jump_to(page);
+        }
+        if let Some((allow, all)) = answer {
+            self.assistant_answer(allow, all);
         }
         if let Some(question) = ask {
             self.assistant_ask(question);

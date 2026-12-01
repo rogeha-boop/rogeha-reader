@@ -1575,6 +1575,10 @@ impl ReaderApp {
                         self.assistant.open = true;
                         self.assistant.queued = Some(arg.to_owned());
                     }
+                    // assistantanswer=allow|all|deny: answer the assistant's change questions
+                    "assistantanswer" => self.assistant.scripted_answer = Some(arg.to_owned()),
+                    // answer=allow|all|deny: press that button on the question in the assistant panel
+                    "answer" => self.assistant_answer(arg != "deny", arg == "all"),
                     "save" => self.save(),
                     // select=x0,y0,x1,y1 in page points on the current page
                     "select" => {

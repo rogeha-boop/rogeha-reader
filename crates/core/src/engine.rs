@@ -12,6 +12,29 @@ pub(crate) fn err<E: std::fmt::Display>(e: E) -> String {
     e.to_string()
 }
 
+/// A save's error in words a person understands.
+fn plain_io_error(e: &std::io::Error) -> &'static str {
+    match e.kind() {
+        std::io::ErrorKind::PermissionDenied => "Windows did not allow the file to be replaced (it may be open in another program, or read-only)",
+        std::io::ErrorKind::NotFound => "the folder no longer exists",
+        _ => "the file could not be replaced",
+    }
+}
+
+/// Move a written but unplaced copy into the temporary folder, where the reader can keep reading
+/// from it until the next save. `None` if that fails.
+fn rescue_copy(written: &Path) -> Option<PathBuf> {
+    static COUNT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    let n = COUNT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let place = std::env::temp_dir().join(format!("rogeha-unsaved-{}-{n}.pdf", std::process::id()));
+    if std::fs::rename(written, &place).is_ok() {
+        return Some(place);
+    }
+    let copied = std::fs::copy(written, &place).is_ok();
+    let _ = std::fs::remove_file(written);
+    copied.then_some(place)
+}
+
 enum Doc {
     Pdf(PdfDocument),
     Other(Document),
@@ -440,6 +463,45 @@ impl Engine {
             .collect())
     }
 
+    /// Like [`Engine::search_page`], with a word broken over two lines by a hyphen found as one.
+    pub(crate) fn search_page_joined(&self, page: usize, needle: &str) -> Result<Vec<HitQuad>> {
+        let p = self.doc.base().load_page(page as i32).map_err(err)?;
+        let tp = p.to_text_page(TextPageFlags::DEHYPHENATE).map_err(err)?;
+        let quads = tp.search(needle).map_err(err)?;
+        Ok(quads.iter().map(|q| [(q.ul.x, q.ul.y), (q.ur.x, q.ur.y), (q.ll.x, q.ll.y), (q.lr.x, q.lr.y)]).collect())
+    }
+
+    /// Switch every layer of the document on, in memory only (the file's own setting is not
+    /// changed), so text on a hidden layer can be found. Returns the old states for
+    /// [`Engine::restore_layers`].
+    pub(crate) fn show_all_layers(&mut self) -> Vec<(i32, bool)> {
+        let Some(pdf) = self.raw_pdf() else { return Vec::new() };
+        // SAFETY: valid context and document; the indices come from MuPDF's own count.
+        unsafe {
+            let count = mupdf_sys::pdf_count_layers(raw_context(), pdf);
+            (0..count)
+                .map(|i| {
+                    let on = mupdf_sys::pdf_layer_is_enabled(raw_context(), pdf, i) != 0;
+                    if !on {
+                        mupdf_sys::pdf_enable_layer(raw_context(), pdf, i, 1);
+                    }
+                    (i, on)
+                })
+                .collect()
+        }
+    }
+
+    pub(crate) fn restore_layers(&mut self, states: &[(i32, bool)]) {
+        let Some(pdf) = self.raw_pdf() else { return };
+        // SAFETY: as above; a layer count does not change in between.
+        unsafe {
+            let count = mupdf_sys::pdf_count_layers(raw_context(), pdf);
+            for &(i, on) in states.iter().filter(|(i, _)| *i < count) {
+                mupdf_sys::pdf_enable_layer(raw_context(), pdf, i, on as i32);
+            }
+        }
+    }
+
     pub(crate) fn base(&self) -> &Document {
         self.doc.base()
     }
@@ -593,11 +655,25 @@ impl Engine {
     ///
     /// MuPDF reads the open file lazily, so we never write over it directly: the new file
     /// is written next to the target, then swapped in, and the document is reopened.
+    ///
+    /// A failed save never loses the changes: the document stays as it was, still unsaved,
+    /// with its undo history, so it can be saved again or saved under another name.
     pub fn save(&mut self, target: Option<&Path>) -> Result<PathBuf> {
         let target = target.unwrap_or(&self.path).to_path_buf();
+        let name = target.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
         let Doc::Pdf(doc) = &self.doc else {
             return Err("Only PDF files can be saved".into());
         };
+        // A file another program holds open cannot be replaced. Find out now, while the
+        // document in memory is still whole.
+        let others = crate::inuse::other_programs_using(&target);
+        if !others.is_empty() {
+            return Err(format!(
+                "Could not save \"{name}\": it is open in {}. Close it there, or use Save as to save a copy. \
+                 Your changes are still here.",
+                others.join(", ")
+            ));
+        }
         let mut tmp = target.clone().into_os_string();
         tmp.push(".rr-saving");
         let tmp = PathBuf::from(tmp);
@@ -622,25 +698,38 @@ impl Engine {
         };
         if let Err(e) = written {
             let _ = std::fs::remove_file(&tmp);
-            return Err(e);
+            return Err(format!(
+                "Could not save \"{name}\": the folder cannot be written to, or the disk is full. \
+                 Use Save as to save it somewhere else. Your changes are still here. ({e})"
+            ));
         }
 
         // Release the old file handle before replacing the file (required on Windows).
         self.doc = Doc::Pdf(PdfDocument::new());
-        let swap = std::fs::rename(&tmp, &target);
-        let reopen = if swap.is_ok() { &target } else { &self.path };
         let password = self.password.clone();
-        let reopened = Engine::open_with(reopen, password.as_deref());
-        if let Err(e) = swap {
-            let _ = std::fs::remove_file(&tmp);
-            if let Ok(old) = reopened {
-                // Keep the unsaved state visible to the caller: edits are lost from memory,
-                // but the original file is untouched.
-                *self = old;
+        if let Err(e) = std::fs::rename(&tmp, &target) {
+            // Rare: the check above found nobody using the file, yet it could not be replaced.
+            // The written copy holds every change, so carry on from it instead of from the old
+            // file; the undo history is lost, the changes are not.
+            let message = format!(
+                "Could not save \"{name}\": {}. Your changes are still here; save again, or use Save as.",
+                plain_io_error(&e)
+            );
+            let original = self.path.clone();
+            if let Some(mut rescued) = rescue_copy(&tmp).and_then(|p| Engine::open_with(&p, password.as_deref()).ok()) {
+                rescued.path = original;
+                rescued.dirty = true;
+                // The copy is not the file at `path`, so the next save must write everything.
+                rescued.removed_content = true;
+                *self = rescued;
+            } else {
+                let _ = std::fs::remove_file(&tmp);
+                *self = Engine::open_with(&original, password.as_deref())?;
+                return Err(format!("Could not save \"{name}\": {}. The file is unchanged.", plain_io_error(&e)));
             }
-            return Err(format!("Could not write {}: {e}", target.display()));
+            return Err(message);
         }
-        *self = reopened?;
+        *self = Engine::open_with(&target, password.as_deref())?;
         Ok(target)
     }
 }

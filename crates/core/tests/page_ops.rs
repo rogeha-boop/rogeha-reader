@@ -817,6 +817,91 @@ fn forms_can_be_filled_and_saved() {
     std::fs::remove_file(plain).unwrap();
 }
 
+/// A text marked with "Mark everywhere" leaves the copy wherever it is in the file, and the
+/// copy is checked afterwards: what could not be taken out is reported.
+#[test]
+fn blacking_out_a_text_takes_it_out_of_the_whole_file() {
+    let dir = std::env::temp_dir().join("rogeha-reader-tests");
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join(format!("everywhere-{}.pdf", std::process::id()));
+    let out = path.with_extension("out.pdf");
+    {
+        let mut doc = PdfDocument::new();
+        let page = doc.new_page(Size::A4).unwrap();
+        let font = doc.add_object(&doc.new_object_from_str("<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>").unwrap()).unwrap();
+        let ocg = doc.add_object(&doc.new_object_from_str("<< /Type /OCG /Name (Internal) >>").unwrap()).unwrap();
+        let (f, o) = (font.as_indirect().unwrap(), ocg.as_indirect().unwrap());
+        let resources = doc.new_object_from_str(&format!("<< /Font << /F1 {f} 0 R >> /Properties << /oc1 {o} 0 R >> >>")).unwrap();
+        let content = b"BT /F1 12 Tf 72 700 Td (Account CH12 3456 at the bank) Tj ET \
+            BT /F1 12 Tf 72 650 Td (Address: Bahnhofstrasse 1) Tj ET \
+            BT /F1 12 Tf 72 600 Td (For Mr Zebra-) Tj 0 -14 Td (fink, as agreed) Tj ET \
+            /OC /oc1 BDC BT /F1 12 Tf 72 500 Td (Internal: CH12 3456 checked) Tj ET EMC";
+        let stream = doc.add_stream(&mupdf::Buffer::from_bytes(content).unwrap(), None, false).unwrap();
+        let mut obj = page.object();
+        obj.dict_put("Resources", resources).unwrap();
+        obj.dict_put("Contents", stream).unwrap();
+        obj.dict_put("PieceInfo", doc.new_object_from_str("<< /App << /Private << /Iban (CH12 3456) >> >> >>").unwrap()).unwrap();
+        let link = doc
+            .add_object(&doc.new_object_from_str("<< /Type /Annot /Subtype /Link /Rect [72 100 200 120] /A << /S /URI /URI (https://bank.example/?iban=CH123456) >> >>").unwrap())
+            .unwrap();
+        let note = doc
+            .add_object(&doc.new_object_from_str("<< /Type /Annot /Subtype /Text /Rect [500 50 520 70] /Contents (Checked CH12 3456) >>").unwrap())
+            .unwrap();
+        let mut annots = doc.new_array().unwrap();
+        annots.array_push(link).unwrap();
+        annots.array_push(note).unwrap();
+        obj.dict_put("Annots", annots).unwrap();
+        drop(page);
+        let attachment = doc.add_stream(&mupdf::Buffer::from_bytes(b"IBAN CH12 3456").unwrap(), None, false).unwrap();
+        let script = doc.add_object(&doc.new_object_from_str("<< /S /JavaScript /JS (var iban = 'CH12 3456';) >>").unwrap()).unwrap();
+        let mut catalog = doc.catalog().unwrap();
+        let s = script.as_indirect().unwrap();
+        let a = attachment.as_indirect().unwrap();
+        catalog
+            .dict_put(
+                "Names",
+                doc.new_object_from_str(&format!(
+                    "<< /JavaScript << /Names [(init) {s} 0 R] >> /EmbeddedFiles << /Names [(iban.txt) << /Type /Filespec /F (iban.txt) /EF << /F {a} 0 R >> >>] >> >>"
+                ))
+                .unwrap(),
+            )
+            .unwrap();
+        catalog.dict_put("OCProperties", doc.new_object_from_str(&format!("<< /OCGs [{o} 0 R] /D << /OFF [{o} 0 R] /Order [{o} 0 R] >> >>")).unwrap()).unwrap();
+        catalog.dict_put("StructTreeRoot", doc.new_object_from_str("<< /Type /StructTreeRoot /K << /S /P /Alt (Account CH12 3456) >> >>").unwrap()).unwrap();
+        let mut trailer = doc.trailer().unwrap();
+        let info = doc.add_object(&doc.new_object_from_str("<< /Title (Statement CH12 3456) /Author (Musterbank) >>").unwrap()).unwrap();
+        trailer.dict_put("Info", info).unwrap();
+        doc.save(path.to_str().unwrap()).unwrap();
+    }
+
+    let mut engine = Engine::open(&path).unwrap();
+    // "Mark everywhere" also finds the hidden layer and the hyphenated name.
+    assert_eq!(engine.find_everywhere("CH12 3456").iter().filter(|(p, _)| *p == 0).count(), 2);
+    assert!(!engine.find_everywhere("Zebrafink").is_empty());
+    assert!(engine.search_page(0, "Internal").unwrap().is_empty(), "the layer is hidden again afterwards");
+
+    let terms = vec!["CH12 3456".to_owned(), "Zebrafink".to_owned()];
+    let report = engine.edit(|e| e.redact_for_sending(&[], &terms)).unwrap();
+    assert_eq!(report.annotations_removed, 2, "the link and the note: {report:?}");
+    for part in ["document scripts", "private application data", "document properties that mentioned it"] {
+        assert!(report.cleaned.iter().any(|c| c == part), "{part} in {:?}", report.cleaned);
+    }
+    assert!(report.cleaned.iter().any(|c| c.starts_with("the tags")), "{:?}", report.cleaned);
+    engine.save(Some(&out)).unwrap();
+    // The attached file is not changed, and the check says so.
+    assert_eq!(engine.find_left(&terms), vec!["1 place inside the file".to_owned()]);
+    let text = engine.page_text(0).unwrap();
+    assert!(text.contains("Bahnhofstrasse"), "the rest stays: {text}");
+    assert!(engine.links(0).unwrap().is_empty() && engine.all_annotations().is_empty());
+    drop(engine);
+    let doc = PdfDocument::open(out.to_str().unwrap()).unwrap();
+    assert!(doc.trailer().unwrap().get_dict("Info").unwrap().and_then(|i| i.get_dict("Title").unwrap()).is_none());
+    assert_eq!(doc.trailer().unwrap().get_dict("Info").unwrap().and_then(|i| i.get_dict("Author").unwrap()).map(|a| a.as_bytes().unwrap()), Some(b"Musterbank".to_vec()));
+    drop(doc);
+    std::fs::remove_file(&path).unwrap();
+    std::fs::remove_file(&out).unwrap();
+}
+
 #[test]
 fn reading_pages_and_highlighting_by_text() {
     let path = text_fixture("assistant-tools");

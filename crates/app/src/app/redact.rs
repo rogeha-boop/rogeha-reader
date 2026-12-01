@@ -16,6 +16,9 @@ use super::comments::quad_bounds;
 pub(super) struct RedactUi {
     pub open: bool,
     pub marks: Vec<RedactArea>,
+    /// The texts given to "Mark everywhere". They are also taken out of comments, links, form
+    /// fields and the file's hidden parts, and the copy is searched for them afterwards.
+    pub terms: Vec<String>,
     /// A box being dragged: page, where it started, where the pointer is (page points).
     drag: Option<(usize, (f32, f32), (f32, f32))>,
     /// A dragged box is marked at the same place on every page.
@@ -31,6 +34,7 @@ pub(super) struct RedactUi {
 impl RedactUi {
     pub fn reset(&mut self) {
         self.marks.clear();
+        self.terms.clear();
         self.drag = None;
         self.finding = None;
         self.note = None;
@@ -153,6 +157,9 @@ impl ReaderApp {
             return;
         }
         self.redact.finding = None;
+        if !self.redact.terms.iter().any(|t| t.eq_ignore_ascii_case(&query)) {
+            self.redact.terms.push(query.clone());
+        }
         let before = self.redact.marks.len();
         for (page, quad) in &hits {
             let area = hit_area(*page, quad);
@@ -162,7 +169,9 @@ impl ReaderApp {
         }
         let added = self.redact.marks.len() - before;
         self.redact.note = Some(match (hits.len(), added) {
-            (0, _) => format!("\u{201c}{query}\u{201d} does not appear in the document."),
+            (0, _) => format!(
+                "\u{201c}{query}\u{201d} is not on the pages. It will still be taken out of comments, links, form fields and the file\u{2019}s hidden parts."
+            ),
             (_, 0) => format!("Every \u{201c}{query}\u{201d} was marked already."),
             (_, n) => format!("Marked \u{201c}{query}\u{201d} {n} time{}.", if n == 1 { "" } else { "s" }),
         });
@@ -171,7 +180,7 @@ impl ReaderApp {
     /// Black out the marked areas and write the result to a new file (asked for when `target` is `None`).
     pub(super) fn redact_apply(&mut self, target: Option<PathBuf>) {
         let Some(path) = self.doc.as_ref().map(|d| d.path.clone()) else { return };
-        if self.redact.marks.is_empty() {
+        if self.redact.marks.is_empty() && self.redact.terms.is_empty() {
             return;
         }
         let target = match target {
@@ -201,7 +210,7 @@ impl ReaderApp {
         self.redact.note = None;
         // The tab follows the document to the new file, as with "Save as".
         self.session.save_as_target = Some(target.clone());
-        self.worker.send(Request::Redact { areas: self.redact.marks.clone(), target });
+        self.worker.send(Request::Redact { areas: self.redact.marks.clone(), terms: self.redact.terms.clone(), target });
     }
 
     pub(super) fn redact_done(&mut self, path: PathBuf, report: rogeha_core::RedactReport) {
@@ -209,14 +218,28 @@ impl ReaderApp {
         self.redact.open = false;
         self.redact.reset();
         let pages = if report.pages == 1 { "1 page".to_owned() } else { format!("{} pages", report.pages) };
-        let extra = match report.annotations_removed {
+        let name = path.file_name().map_or_else(|| path.display().to_string(), |n| n.to_string_lossy().into_owned());
+        if !report.left.is_empty() {
+            // Say it plainly and before anything else: this copy must not be sent as it is.
+            self.error(format!(
+                "Saved as {name}, but a marked text can still be found in it: in {}. Do not send this copy; \
+                 black out those places too, or tell us about the file.",
+                report.left.join(", ")
+            ));
+            return;
+        }
+        let mut extra = match report.annotations_removed {
             0 => String::new(),
-            1 => " A comment or link under a box was removed too.".to_owned(),
-            n => format!(" {n} comments or links under the boxes were removed too."),
+            1 => " A comment, link or form field was removed too.".to_owned(),
+            n => format!(" {n} comments, links or form fields were removed too."),
         };
+        if !report.cleaned.is_empty() {
+            extra.push_str(&format!(" Also taken out: {}.", report.cleaned.join(", ")));
+        }
+        let checked = if report.pages > 0 || !report.cleaned.is_empty() { " The copy was searched afterwards: the marked texts are not in it." } else { "" };
+        let pages = if report.pages == 0 { "Nothing on the pages needed blacking out; ".to_owned() } else { format!("Blacked out on {pages}; ") };
         self.info(format!(
-            "Blacked out on {pages} and saved as {}. This is the copy you see now; the original is unchanged.{extra}",
-            path.file_name().map_or_else(|| path.display().to_string(), |n| n.to_string_lossy().into_owned())
+            "{pages}saved as {name}. This is the copy you see now; the original is unchanged.{extra}{checked}"
         ));
     }
 
@@ -240,7 +263,7 @@ impl ReaderApp {
                 ui.label("Drag a box over what nobody should see: payments, amounts, account numbers. Click a box to take it away again.");
                 ui.label(
                     egui::RichText::new(
-                        "The copy you save has the content under the boxes taken out, not just covered: it cannot be copied, searched or uncovered. The original file is not changed.",
+                        "The copy you save has the text and pictures under the boxes taken out, not just covered. A text marked with \u{201c}Mark everywhere\u{201d} is also taken out of hidden layers, comments, links and form fields, and the copy is searched for it afterwards. The copy leaves out scripts, private data, the tags for screen readers, and bookmarks and properties that mention a marked text. Attached files are not changed. The original file is not changed.",
                     )
                     .weak()
                     .small(),
@@ -253,7 +276,7 @@ impl ReaderApp {
                     ui.horizontal(|ui| {
                         let edit = ui.add(
                             egui::TextEdit::singleline(&mut self.redact.find)
-                                .hint_text("A name, a number…")
+                                .hint_text("A name, a numberâ€¦")
                                 .desired_width(200.0),
                         );
                         if edit.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) {
@@ -283,10 +306,15 @@ impl ReaderApp {
                         (n, 1) => format!("{n} boxes marked, on 1 page."),
                         (n, p) => format!("{n} boxes marked, on {p} pages."),
                     });
-                    if count > 0 && !busy && ui.small_button("Clear all").clicked() {
+                    if (count > 0 || !self.redact.terms.is_empty()) && !busy && ui.small_button("Clear all").clicked() {
                         self.redact.marks.clear();
+                        self.redact.terms.clear();
                     }
                 });
+                if !self.redact.terms.is_empty() {
+                    let quoted: Vec<String> = self.redact.terms.iter().map(|t| format!("\u{201c}{t}\u{201d}")).collect();
+                    ui.label(egui::RichText::new(format!("Also taken out wherever it is in the file: {}", quoted.join(", "))).weak().small());
+                }
                 ui.add_space(6.0);
                 if !is_pdf {
                     ui.label("Only PDF files can be blacked out.");
@@ -296,9 +324,9 @@ impl ReaderApp {
                 ui.horizontal(|ui| {
                     if busy {
                         ui.spinner();
-                        ui.label("Blacking out…");
+                        ui.label("Blacking outâ€¦");
                     } else if ui
-                        .add_enabled(is_pdf && !dirty && count > 0, egui::Button::new("Black out and save as…"))
+                        .add_enabled(is_pdf && !dirty && (count > 0 || !self.redact.terms.is_empty()), egui::Button::new("Black out and save asâ€¦"))
                         .on_hover_text("Writes a new file with the marked areas blacked out for good")
                         .clicked()
                     {
