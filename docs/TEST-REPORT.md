@@ -6,7 +6,7 @@ and checks by hand is kept by people: change it when such a check is done or a k
 
 | | |
 | --- | --- |
-| Version tested | 1.1.51 (commit `0d68490`, plus changes not yet committed) |
+| Version tested | 1.1.52 (commit `a902c81`, plus changes not yet committed) |
 | Date | 1 December 2026 |
 | Command | `cargo test --release` |
 | Result | **All 59 automated tests passed** |
@@ -153,6 +153,7 @@ each line says which build it was done on.
 | Audit fix 6, two readers on one data folder: B opens a second file, then A is closed with its window's close | `state.json` read after each | 1.1.52 | Both files listed; A's own file first |
 | Audit fix 7, working copies: old `.pdf.rr-1`, `.rr-2` and `.rr-saving` files, a fresh `.rr-3` and a `.txt.rr-1` in a recent file's folder | Two starts of the reader | 1.1.52 | The old PDF working copies are gone; the fresh one and the text file stay |
 | Audit fix 8, screen readers: the window with a document open | Windows UI Automation, listing the window's elements | 1.1.52 | 34 elements (was: none besides the title): every toolbar button by name, the zoom, the page box |
+| The test copy's orange icon: `make_assets.py` run again, the test package built with `package.ps1 -Sign` and installed over "Rogeha Reader (test)" 1.1.47 | The Store pictures compared with the committed ones; the two icons side by side; the installed program asked for its version | 1.1.53 | The Store pictures are unchanged; the test pictures are the same book on orange; the test copy reports 1.1.52 (a902c81) beside the Store app's 1.1.47. How Start and the taskbar show it was not looked at |
 | Language data from the fixed release 4.1.0, checked by its SHA-256 | Script step `ocrdownload` into a scratch folder | 1.1.52 | `eng.traineddata` downloaded through `C:\Windows\System32\curl.exe` and accepted; the eight fingerprints were taken from that release |
 
 ## Measurements
