@@ -6,7 +6,7 @@ and checks by hand is kept by people: change it when such a check is done or a k
 
 | | |
 | --- | --- |
-| Version tested | 1.1.59 (commit `d77d2da`, plus changes not yet committed) |
+| Version tested | 1.1.60 (commit `4ca78e7`) |
 | Date | 1 December 2026 |
 | Command | `cargo test --release` |
 | Result | **All 73 automated tests passed** |
@@ -201,6 +201,7 @@ each line says which build it was done on.
 | By mouse: the audit's `links.pdf`; a second tab opened with Ctrl+T; Ctrl+Tab | Hovered and clicked; tabs looked at | 1.1.57 | Hover shows the address. The link to `calc.exe` is refused ("This kind of link is not opened: …"); the web link hands the address to Windows and the browser comes forward (its page was not seen: the browser is outside what the check could look at). The mail link was not clicked. Ctrl+T opens a file in a new tab, asking first about unsaved changes in the current one; Ctrl+Tab switches both ways |
 | By mouse: page 2's thumbnail dragged above page 1 in the Pages panel; the 40-page scan scrolled with the wheel, 10, 30 and 60 notches | Looked at | 1.1.57 | The pages swap and the tab shows unsaved changes. While scrolling, every page shown was drawn; no blank page seen |
 | Elliptic-curve signatures in the reader: a file signed by pyHanko with a P-384 key | Script step `signatures`, screenshot | 1.1.58 | "Signed by EC Test p384-sha384", "The document has not been changed since it was signed"; the status bar names the signer |
+| Printing on a real printer, through the Windows print dialog | By the owner, with the Store app | 1.1.47 | Printed, through Windows' old print dialog. The new Print window (below) replaces that dialog and has not been printed on paper yet |
 | The Print window: opened on the made-up statement and on a test file with an A5 colour page and a landscape page | Script steps `printwindow`, `printpages`, `printfit`, `printgray`, `printnocomments`, `print=` through "Microsoft Print to PDF"; screenshots; the printed PDFs read with PyMuPDF | 1.1.59 | The Brother printer is chosen by default and shows "Ready"; two-sided is offered. All pages give 2 pages; page 2 alone without comments gives 1 page with the note left out and the rest the same; black and white has no coloured dot, colour has; "Fit to the paper" enlarges the A5 page; the landscape page is turned on portrait paper in the preview and the print alike |
 
 ## Measurements
@@ -220,7 +221,6 @@ On a laptop with a 2880 x 1800 screen at 200%, window 2200 x 1640 dots.
 
 Things no test covers and nobody has tried by hand. Each is a risk until someone does.
 
-- Printing on a real printer, and the Windows print dialog (only "Microsoft Print to PDF", by script).
 - The assistant and translation against a live AI service (only against a local stand-in).
 - A mail link clicked (the same code as a web link, which was clicked). A web or mail link is handed to Windows at
   once, without a question; only its address shows on hover.
