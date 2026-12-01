@@ -6,7 +6,7 @@ and checks by hand is kept by people: change it when such a check is done or a k
 
 | | |
 | --- | --- |
-| Version tested | 1.1.56 (commit `a71652c`, plus changes not yet committed) |
+| Version tested | 1.1.57 (commit `043bf72`, plus changes not yet committed) |
 | Date | 1 December 2026 |
 | Command | `cargo test --release` |
 | Result | **All 63 automated tests passed** |
@@ -177,7 +177,11 @@ each line says which build it was done on.
 | Cancel: compressing the 221 MB scanned file, and recognising text in a made-up 30-page scan without text, each cancelled after 2 or 3 seconds | Script steps `compress` / `ocr`, then `cancel=2` / `cancel=3`; the helper process watched; the folder listed; the window looked at | 1.1.55 | Both helpers were running and were ended; no copy and no working copies left; the window says "Cancelled. No copy was written; the original is unchanged." Without `cancel`, both still finish (31 words recognised on `scan.pdf`) |
 | By mouse (desktop control): the assistant's panel, with the audit's stand-in asking for a note and a saved signature | Allow, then Allow for the signature; then the same question again with Don't allow twice; the page looked at | 1.1.56 | Allow adds the note and places "Test Signer" at the bottom right; the signature question has no "Allow all". Don't allow leaves the page as it was and the panel says "You did not allow it…" for each |
 | By mouse: Black out on the audit's made-up statement, two boxes dragged, one clicked away and dragged again, "Black out and save as…" through the Windows save dialog | The copy's text read with PyMuPDF | 1.1.56 | Before the fix, a quick drag started the box about 40 points to the right of where the button went down (egui notices a drag only once the pointer has moved); now it starts there. Clicking a box removes it. The dialog offers "statement (redacted)" in the document's folder; in the copy the boxed IBAN line and address are gone, the unboxed header stays |
-| By mouse: the "Save changes to a signed document?" question | Not finished: another program kept taking the keyboard, so the rotation and Ctrl+S did not reach the reader; the signed copy stayed unchanged | 1.1.56 | Still to do |
+| By mouse: the "Save changes to a signed document?" question on a copy of the audit's `signed.pdf`, after turning the page | Rotate button, Ctrl+S, No; Ctrl+S, Yes; the file's fingerprint and `sigcheck` | 1.1.57 | The question says what saving means. No leaves the file unchanged (same SHA-256) and the changes unsaved; Yes saves, the status bar turns to "Signed, then changed", the signature stays intact. `sigcheck` then named nothing as added: a turned page was not counted. Now it is ("changes to what page 1 shows"), with a test |
+| By mouse: Cancel in Compress (the 221 MB scan) and in Recognise text (a 30-page scan without text, at "Reading page 2 of 30") | Tools menu, the Windows save dialog, Cancel; the folder and the helper process | 1.1.57 | Both stop at once with "Cancelled. No copy was written; the original is unchanged."; no copy or working copy left; no helper running |
+| By mouse: selecting a line with a quick drag; drawing a signature, placing it, dragging it elsewhere, applying it | Looked at | 1.1.57 | The selection starts at the first letter and offers Highlight, Underline, Strike out, Copy, Translate. The drawn line starts where the pen went down; the box follows the drag exactly; "Signature added. Save the document to keep it." |
+| By mouse: the audit's `links.pdf`; a second tab opened with Ctrl+T; Ctrl+Tab | Hovered and clicked; tabs looked at | 1.1.57 | Hover shows the address. The link to `calc.exe` is refused ("This kind of link is not opened: …"); the web link hands the address to Windows and the browser comes forward (its page was not seen: the browser is outside what the check could look at). The mail link was not clicked. Ctrl+T opens a file in a new tab, asking first about unsaved changes in the current one; Ctrl+Tab switches both ways |
+| By mouse: page 2's thumbnail dragged above page 1 in the Pages panel; the 40-page scan scrolled with the wheel, 10, 30 and 60 notches | Looked at | 1.1.57 | The pages swap and the tab shows unsaved changes. While scrolling, every page shown was drawn; no blank page seen |
 
 ## Measurements
 
@@ -198,19 +202,14 @@ Things no test covers and nobody has tried by hand. Each is a risk until someone
 
 - Printing on a real printer, and the Windows print dialog (only "Microsoft Print to PDF", by script).
 - The assistant and translation against a live AI service (only against a local stand-in).
-- Working with the mouse: selecting text, clicking links, dragging thumbnails, drawing a signature. A web or mail link
-  is handed to Windows at once, without a question; only its address shows on hover (read in the code, not clicked).
-- Ctrl+Tab between tabs.
+- A mail link clicked (the same code as a web link, which was clicked). A web or mail link is handed to Windows at
+  once, without a question; only its address shows on hover.
 - Black out on a real bank statement (the audit's made-up one and a made-up scan were checked).
-- Selecting text and drawing a signature since they start where the button went down (the same change as for Black out
-  boxes, which was checked by mouse).
 - A screen reader (Narrator, NVDA) reading the window and pressing buttons; only UI Automation's list was checked.
 - The "Save changes to a signed document?" question on screen (it is skipped in scripted runs).
 - Which key the assistant sends after a change of address was read in the code, not run: the saved Windows
   credentials were not touched.
-- Scrolling by hand since pages are kept packed (a stutter when a page scrolls into view would show here).
-- The Compress window by hand, including its new messages and the Cancel button clicked with the mouse (pressed by
-  script).
+- How smooth scrolling feels (pages were seen drawn while scrolling, but frame times were not measured).
 - Text recognition (OCR) from the Store package.
 - The reader's icon in Explorer and the Start menu, and the Default apps page.
 - "Make default viewer" from the Store package.

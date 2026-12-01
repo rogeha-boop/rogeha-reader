@@ -682,6 +682,16 @@ fn digital_signatures_sign_and_verify() {
     assert!(matches!(&tampered[0].status, SignatureStatus::Broken(why) if why.contains("changed")), "{:?}", tampered[0].status);
     std::fs::write(&path, &good).unwrap();
 
+    // Turning a page after signing is named, though the page's drawing is unchanged.
+    let mut engine = Engine::open(&path).unwrap();
+    engine.rotate_pages(&[0], 90).unwrap();
+    engine.save(None).unwrap();
+    let sigs = engine.signatures();
+    assert_eq!(sigs[0].status, SignatureStatus::Intact);
+    assert_eq!(sigs[0].added_after, vec!["changes to what page 1 shows".to_owned()]);
+    drop(engine);
+    std::fs::write(&path, &good).unwrap();
+
     // Adding a comment afterwards keeps the signature intact, but it no longer covers the
     // whole file; signing again adds a second signature and keeps the first one valid.
     let mut engine = Engine::open(&path).unwrap();

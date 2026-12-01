@@ -772,6 +772,13 @@ fn page_parts(doc: &PdfDocument) -> Vec<PageParts> {
                     content.extend(st.read_stream().unwrap_or_default());
                 }
             }
+            // How the page is turned and cut also changes what it shows.
+            for key in ["Rotate", "MediaBox", "CropBox"] {
+                if let Some(value) = page.as_ref().and_then(|p| p.get_dict_inheritable(key).ok().flatten()) {
+                    content.extend(format!("
+%{key} {value}").into_bytes());
+                }
+            }
             let mut comments = Vec::new();
             if let Some(list) = page.as_ref().and_then(|p| p.get_dict("Annots").ok().flatten()) {
                 for k in 0..list.len().unwrap_or(0) as i32 {
