@@ -1189,3 +1189,17 @@ fn printing_can_leave_out_comments_but_keeps_the_page() {
     drop(engine);
     let _ = std::fs::remove_file(path);
 }
+
+#[test]
+fn a_page_reads_line_by_line_for_screen_readers() {
+    let path = text_fixture("lines");
+    let engine = Engine::open(&path).unwrap();
+    let lines = engine.page_lines(0).unwrap();
+    assert_eq!(lines.len(), 1, "{lines:?}");
+    let (text, (x0, y0, x1, y1)) = &lines[0];
+    assert_eq!(text, "Hello annotated world");
+    // The line sits where the fixture draws it: 72 pt from the left, near the top of A4.
+    assert!((70.0..74.0).contains(x0) && x1 > x0 && y1 > y0 && *y0 < 150.0, "{:?}", lines[0].1);
+    drop(engine);
+    let _ = std::fs::remove_file(path);
+}

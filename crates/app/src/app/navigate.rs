@@ -15,6 +15,9 @@ pub(super) struct Nav {
     /// Links per page, for the current document state.
     pub links: HashMap<usize, Vec<PageLink>>,
     asked: HashSet<usize>,
+    /// For screen readers: each page's text line by line, with the document version it is from.
+    pub spoken: HashMap<usize, (u64, Vec<(String, (f32, f32, f32, f32))>)>,
+    spoken_asked: HashSet<(u64, usize)>,
     back: Vec<usize>,
     forward: Vec<usize>,
 }
@@ -31,6 +34,8 @@ impl Nav {
     pub fn links_changed(&mut self) {
         self.links.clear();
         self.asked.clear();
+        self.spoken.clear();
+        self.spoken_asked.clear();
     }
 
     pub fn can_go_back(&self) -> bool {
@@ -82,6 +87,54 @@ impl ReaderApp {
                 }
             }
         }
+    }
+
+    /// Make a page readable by screen readers: the page is named ("Page 2 of 5") and, while a
+    /// screen reader is listening, holds its text as one element per line, each placed where the
+    /// line is, so a screen reader can read the page and move through it line by line. The text
+    /// is only fetched while one is listening.
+    pub(super) fn page_for_screen_readers(&mut self, ctx: &egui::Context, response: &Response, page: usize, count: usize, scale: f32, generation: u64) {
+        let label = format!("Page {} of {count}", page + 1);
+        response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Document, true, &label));
+        // `None` when no screen reader (or other assistive program) is listening.
+        if ctx.accesskit_node_builder(response.id, |_| ()).is_none() {
+            return;
+        }
+        let lines = match self.nav.spoken.get(&page) {
+            Some((version, lines)) if *version == generation => lines.clone(),
+            _ => {
+                if self.nav.spoken_asked.insert((generation, page)) {
+                    self.worker.send(Request::PageLines { page });
+                }
+                return;
+            }
+        };
+        let origin = response.rect.min;
+        let mut ids = Vec::with_capacity(lines.len());
+        for (i, (text, (x0, y0, x1, y1))) in lines.iter().enumerate() {
+            let id = response.id.with(("line", i));
+            ctx.accesskit_node_builder(id, |node| {
+                node.set_role(egui::accesskit::Role::Label);
+                node.set_value(text.as_str()); // a label's words are its value, as egui does it
+                node.set_bounds(egui::accesskit::Rect {
+                    x0: (origin.x + x0 * scale) as f64,
+                    y0: (origin.y + y0 * scale) as f64,
+                    x1: (origin.x + x1 * scale) as f64,
+                    y1: (origin.y + y1 * scale) as f64,
+                });
+            });
+            ids.push(id.accesskit_id());
+        }
+        // New elements start out under the window; move them under their page.
+        ctx.accesskit_node_builder(egui::accesskit_root_id(), |root| {
+            let kept: Vec<_> = root.children().iter().copied().filter(|c| !ids.contains(c)).collect();
+            root.set_children(kept);
+        });
+        ctx.accesskit_node_builder(response.id, |node| {
+            for id in &ids {
+                node.push_child(*id);
+            }
+        });
     }
 
     /// Links on the visible pages: a hand cursor and the target on hover, a jump on click.
