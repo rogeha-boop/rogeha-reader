@@ -6,10 +6,10 @@ and checks by hand is kept by people: change it when such a check is done or a k
 
 | | |
 | --- | --- |
-| Version tested | 1.1.58 (commit `e6471c7`, plus changes not yet committed) |
+| Version tested | 1.1.60 (commit `e713d63`, plus changes not yet committed) |
 | Date | 1 December 2026 |
 | Command | `cargo test --release` |
-| Result | **All 68 automated tests passed** |
+| Result | **All 69 automated tests passed** |
 
 The version above is the build the tests ran on. Committing this report adds one to the build number.
 
@@ -23,8 +23,8 @@ The version above is the build the tests ran on. Committing this report adds one
 | tests\ec_signatures.rs (target\release\deps\ec_signatures-00a443df32c328d0.exe) | 4 | 4 | 0 |
 | tests\failed_save.rs (target\release\deps\failed_save-d031f7d23b683fad.exe) | 1 | 1 | 0 |
 | Engine, on real documents | 28 | 28 | 0 |
-| Reader | 23 | 23 | 0 |
-| **All** | **68** | **68** | **0** |
+| Reader | 24 | 24 | 0 |
+| **All** | **69** | **69** | **0** |
 
 ### Assistant
 
@@ -141,6 +141,7 @@ Page store, printing, dark pages, the assistant's citations, page layout (crates
 | A cancel before the start ends the helper at once | passed |
 | Cancel ends a running helper | passed |
 | Spreads pair pages the way a magazine does | passed |
+| Only the store package counts as the store app | passed |
 | Blending keeps white white and hits the endpoints | passed |
 
 <!-- by hand: start -->
@@ -196,6 +197,7 @@ each line says which build it was done on.
 | By mouse: the audit's `links.pdf`; a second tab opened with Ctrl+T; Ctrl+Tab | Hovered and clicked; tabs looked at | 1.1.57 | Hover shows the address. The link to `calc.exe` is refused ("This kind of link is not opened: …"); the web link hands the address to Windows and the browser comes forward (its page was not seen: the browser is outside what the check could look at). The mail link was not clicked. Ctrl+T opens a file in a new tab, asking first about unsaved changes in the current one; Ctrl+Tab switches both ways |
 | By mouse: page 2's thumbnail dragged above page 1 in the Pages panel; the 40-page scan scrolled with the wheel, 10, 30 and 60 notches | Looked at | 1.1.57 | The pages swap and the tab shows unsaved changes. While scrolling, every page shown was drawn; no blank page seen |
 | Elliptic-curve signatures in the reader: a file signed by pyHanko with a P-384 key | Script step `signatures`, screenshot | 1.1.58 | "Signed by EC Test p384-sha384", "The document has not been changed since it was signed"; the status bar names the signer |
+| A copy started from the build folder | Started with a document; the window title read; the screen looked at | 1.1.61 | Title "colour.pdf - Rogeha Reader (test)"; the orange icon in the title bar and on the taskbar. The Store app's blue icon and name come from the package check, covered by a test; seen only once a Store build is installed |
 | Printing on a real printer, through the Windows print dialog | By the owner, with the Store app | 1.1.47 | Printed. The printing code has not changed since |
 
 ## Measurements

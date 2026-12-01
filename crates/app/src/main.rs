@@ -73,14 +73,19 @@ fn main() {
     }
 
     let viewport = egui::ViewportBuilder::default()
-        .with_title("Rogeha Reader")
+        .with_title(install::app_name())
         .with_inner_size(size)
         .with_min_inner_size([420.0, 300.0])
         .with_drag_and_drop(true)
-        // 64 x 64 RGBA, made from assets/rogeha-reader-icon.svg with
+        // 64 x 64 RGBA, made from assets/rogeha-reader-icon.svg (the test copy's from
+        // rogeha-reader-icon-test.svg, orange) with
         // `cargo run --release -p rogeha-core --example svg2rgba`.
         .with_icon(egui::IconData {
-            rgba: include_bytes!("../assets/icon-64.rgba").to_vec(),
+            rgba: if install::is_store_app() {
+                include_bytes!("../assets/icon-64.rgba").to_vec()
+            } else {
+                include_bytes!("../assets/icon-64-test.rgba").to_vec()
+            },
             width: 64,
             height: 64,
         });
