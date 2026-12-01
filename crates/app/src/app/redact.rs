@@ -83,7 +83,9 @@ impl ReaderApp {
                 ctx.set_cursor_icon(if over_mark { CursorIcon::PointingHand } else { CursorIcon::Crosshair });
             }
             if response.drag_started() {
-                if let Some(pos) = response.interact_pointer_pos() {
+                // From where the button went down: by the time a drag is noticed the pointer has
+                // already moved on, by far more than a few points when the hand is quick.
+                if let Some(pos) = response.ctx.input(|i| i.pointer.press_origin()).or(response.interact_pointer_pos()) {
                     let p = to_page(pos);
                     self.redact.drag = Some((page, p, p));
                 }

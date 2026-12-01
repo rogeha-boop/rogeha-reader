@@ -145,7 +145,8 @@ impl ReaderApp {
             }
 
             if response.drag_started() && !self.comments.note_tool && !over_field {
-                if let Some(pos) = response.interact_pointer_pos() {
+                // From where the button went down, so the first letters are not left out.
+                if let Some(pos) = response.ctx.input(|i| i.pointer.press_origin()).or(response.interact_pointer_pos()) {
                     self.comments.drag = Some((page, to_page(pos)));
                     self.comments.last_drag_end = (f32::NAN, f32::NAN);
                     self.comments.selection = None;
