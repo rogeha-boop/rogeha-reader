@@ -48,7 +48,8 @@ New-Item -ItemType Directory -Force (Join-Path $layout 'Assets') | Out-Null
 # The reader and its assistant (a separate program the reader starts on request).
 Copy-Item (Join-Path $root 'target\release\rogeha-reader.exe') $layout -Force
 Copy-Item (Join-Path $root 'target\release\rogeha-agent.exe') $layout -Force
-Copy-Item (Join-Path $root 'package\Assets\*.png') (Join-Path $layout 'Assets') -Force
+# The test copy has its own pictures, orange where the Store app's are blue (package/make_assets.py).
+Copy-Item (Join-Path $root $(if ($Sign) { 'package\Assets-test\*.png' } else { 'package\Assets\*.png' })) (Join-Path $layout 'Assets') -Force
 Copy-Item (Join-Path $root 'LICENSE') $layout -Force
 
 $manifest = (Get-Content (Join-Path $root 'package\AppxManifest.xml') -Raw).

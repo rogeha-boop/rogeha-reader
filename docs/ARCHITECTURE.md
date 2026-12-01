@@ -3,7 +3,7 @@
 How the reader is built and why. This document describes the code as it is; keep it true with every
 build (see "Keeping this document current" at the end).
 
-Last updated for version 1.1.52 (1 December 2026). The version in the Microsoft Store is 1.1.47
+Last updated for version 1.1.53 (1 December 2026). The version in the Microsoft Store is 1.1.47
 (published 1 December 2026); `package/store-listing.md` keeps the list of Store versions.
 
 ## In one paragraph
@@ -322,6 +322,10 @@ Two ways, from the same program files:
   full tile rather than a smaller one on a plate. `makepri` indexes them into `resources.pri`. The
   Store logos for Partner Center (`package/store-logos`) are the rounded tile filling the square, as
   for the studio's other apps.
+  `tools/package.ps1 -Sign` builds the test copy instead: "Rogeha Reader (test)", its own package name
+  (`RogehaStudio.RogehaReaderTest`), so it installs beside the Store app, signed with a test
+  certificate, and with its own pictures (`package/Assets-test`): the same icon with orange strata
+  where the Store app's are blue, so the two are told apart at a glance.
 - **The installer** (`crates/setup`): copies the two programs into
   `%LOCALAPPDATA%\Programs\Rogeha Reader` for the current user and has the reader register itself
   (`install.rs`): "Open with" for its file types, an entry under Installed apps, a Start menu shortcut.
