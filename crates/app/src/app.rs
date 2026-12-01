@@ -1557,7 +1557,18 @@ impl ReaderApp {
                 return;
             }
         }
-        let idle = (self.doc.is_some() || self.session.password.is_some() || self.dev_steps.last().is_some_and(|s| s == "welcome"))
+        // A file that could not be opened leaves nothing for the steps to act on: rather than wait
+        // for a document that never comes, drop them and take the screenshot of what is shown.
+        let waits_for_file = |s: &String| s == "welcome" || s.starts_with("tab=");
+        if self.doc.is_none()
+            && self.session.password.is_none()
+            && !self.opening
+            && self.dev_steps.last().is_some_and(|s| !waits_for_file(s))
+        {
+            log::line(&format!("Script stopped: no document is open ({} steps left)", self.dev_steps.len()));
+            self.dev_steps.clear();
+        }
+        let idle = (self.doc.is_some() || self.session.password.is_some() || self.dev_steps.last().map_or(true, waits_for_file))
             && !self.print_busy
             && !self.opening
             && self.last_want.is_empty()

@@ -145,7 +145,9 @@ impl ReaderApp {
                     let item = &self.nav.outline[i];
                     ui.horizontal(|ui| {
                         ui.add_space(item.level as f32 * 14.0);
-                        let mut text = RichText::new(&item.title);
+                        // A damaged file can have an entry without a title; it still leads somewhere.
+                        let title = if item.title.is_empty() { "(no title)" } else { item.title.as_str() };
+                        let mut text = RichText::new(title);
                         if current == Some(i) {
                             text = text.strong();
                         } else if item.page.is_none() {

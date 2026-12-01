@@ -184,6 +184,9 @@ impl ReaderApp {
             .show(ctx, |ui| {
                 ui.set_width(380.0);
                 ui.label("Makes a PDF smaller: pictures are stored more efficiently, and data that no reader shows is taken out. Text, comments and black-and-white pages are kept exactly. You get a new file; the original is not changed.");
+                if !self.digital.list.is_empty() {
+                    ui.label(egui::RichText::new("This document is digitally signed. The compressed copy is written anew, so its signature no longer checks out; the original keeps it.").color(ui.visuals().warn_fg_color));
+                }
                 ui.label(egui::RichText::new("The settings differ only in how pictures are stored: a picture already below a setting's resolution is left as it is. A file that is mostly text and drawings comes out about the same size with each.").weak().small());
                 if let Some(size) = size {
                     ui.label(egui::RichText::new(format!("Current size: {}", megabytes(size))).weak());

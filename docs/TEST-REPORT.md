@@ -6,10 +6,10 @@ and checks by hand is kept by people: change it when such a check is done or a k
 
 | | |
 | --- | --- |
-| Version tested | 1.1.52 (commit `a902c81`, plus changes not yet committed) |
+| Version tested | 1.1.54 (commit `ee7bd39`, plus changes not yet committed) |
 | Date | 1 December 2026 |
 | Command | `cargo test --release` |
-| Result | **All 59 automated tests passed** |
+| Result | **All 61 automated tests passed** |
 
 The version above is the build the tests ran on. Committing this report adds one to the build number.
 
@@ -17,12 +17,13 @@ The version above is the build the tests ran on. Committing this report adds one
 
 | Group | Tests | Passed | Failed |
 | --- | --- | --- | --- |
-| Assistant | 2 | 2 | 0 |
+| Assistant | 3 | 3 | 0 |
 | Engine, small parts | 7 | 7 | 0 |
+| tests\damaged.rs (target\release\deps\damaged-16a3a9de83d7622d.exe) | 1 | 1 | 0 |
 | tests\failed_save.rs (target\release\deps\failed_save-fe55f5fb0385fd22.exe) | 1 | 1 | 0 |
 | Engine, on real documents | 28 | 28 | 0 |
 | Reader | 21 | 21 | 0 |
-| **All** | **59** | **59** | **0** |
+| **All** | **61** | **61** | **0** |
 
 ### Assistant
 
@@ -30,6 +31,7 @@ The assistant's protocol and settings (crates/agent, unit tests).
 
 | Test | Result |
 | --- | --- |
+| A saved key belongs to its address | passed |
 | Definitions are well formed | passed |
 | Inputs are checked | passed |
 
@@ -46,6 +48,14 @@ Dates, signature encoding, font names (crates/core, unit tests).
 | Registry entries are split into faces | passed |
 | The closest installed face is tried first | passed |
 | The standard fonts stay built in | passed |
+
+### tests\damaged.rs (target\release\deps\damaged-16a3a9de83d7622d.exe)
+
+.
+
+| Test | Result |
+| --- | --- |
+| An outline entry without a title is read not fatal | passed |
 
 ### tests\failed_save.rs (target\release\deps\failed_save-fe55f5fb0385fd22.exe)
 
@@ -144,7 +154,6 @@ each line says which build it was done on.
 | The website links with `?from=app` (Feature overview) and `?from=app-rogeha-reader` (Legal notice) | Both addresses opened from this computer | 1.1.47 | Both answer with the page (200) |
 | The Store package 1.1.47 | Built with `tools/package.ps1` from this commit; identity and version read from the package; the reader in it asked for its version | 1.1.47 | See the pull request for the size and checksum |
 | Full-tile icons: new Store logos and the small logo with every scale, target size and unplated variant | Pictures compared with the old ones and Rogeha Sidenote's; a signed test package built, its resources.pri dumped (14 unplated sizes indexed) and installed over the test copy | 1.1.48 | Installs; the Store logos now fill the square like Sidenote's. How Start and the taskbar show it was not looked at |
-
 | Audit fix 1, a failed save: a form filled and saved with the assistant panel open, and with it closed | Script steps `ai`, `fill`, `save`; the saved file read with PyMuPDF | 1.1.51 | Saved both times; the new test `a_failed_save_keeps_the_changes` covers a file held open by another program and by this one |
 | Audit fix 2, Black out: the audit's `statement.pdf` (hidden layer, hyphenated name, sticky note, link, visible and hidden form field, tags, script, private page data, bookmarks, properties, metadata block), "Mark everywhere" for the IBAN and the name | Script steps `redact`, `redactfind` (twice), `redactsave`; the copy checked with the audit's `inspect_pdf.py`; page 2 looked at | 1.1.51 | "Raw sweep of file bytes: nothing", no page text with either; the address stays; bookmarks, properties and metadata gone; the reader's message lists what it took out |
 | Audit fix 3, the assistant: the audit's stand-in service answering a plain "Summarise this document" with a field fill, a note, a page turn, a signature and a page deletion | Script steps `ask`, `assistantanswer=deny/all`, `answer=allow/all/deny`; the file read with PyMuPDF; the panel looked at | 1.1.51 | Nothing changes until a change is allowed in the panel; "Don't allow" refuses only that change; "Allow all" lets the rest of that answer through but deleting pages still asks |
@@ -155,6 +164,14 @@ each line says which build it was done on.
 | Audit fix 8, screen readers: the window with a document open | Windows UI Automation, listing the window's elements | 1.1.52 | 34 elements (was: none besides the title): every toolbar button by name, the zoom, the page box |
 | The test copy's orange icon: `make_assets.py` run again, the test package built with `package.ps1 -Sign` and installed over "Rogeha Reader (test)" 1.1.47 | The Store pictures compared with the committed ones; the two icons side by side; the installed program asked for its version | 1.1.53 | The Store pictures are unchanged; the test pictures are the same book on orange; the test copy reports 1.1.52 (a902c81) beside the Store app's 1.1.47. How Start and the taskbar show it was not looked at |
 | Language data from the fixed release 4.1.0, checked by its SHA-256 | Script step `ocrdownload` into a scratch folder | 1.1.52 | `eng.traineddata` downloaded through `C:\Windows\System32\curl.exe` and accepted; the eight fingerprints were taken from that release |
+| The audit's 17 damaged PDFs (cut short, random bytes, flipped bytes, a page tree pointing at itself, a 2-billion-point page, deep nesting, a drawing that draws itself), each with `find=Zebrafink;outline;page=2` | Started from PowerShell and waited for, 60 s limit; screenshots looked at | 1.1.54 | Before: four runs never finished (a file that could not be opened left the script waiting) and `flipped-4.pdf` ended the reader every time, in the outline. After: all 17 finish with a screenshot; the files that cannot be opened show their message; `flipped-4.pdf` opens, finds the name and shows its untitled outline entry as "(no title)" |
+| Compress and Black out on the audit's signed `signed.pdf` | Script steps `compress`, `redact`, `redactbox`, `redactsave`; both copies checked with `sigcheck`; the windows looked at | 1.1.54 | Both copies are written anew, so their signature no longer checks ("byte range does not fit"); the original stays intact. Both windows now say so beforehand when the document is signed |
+| "Signed, then changed" on screen: `tamper-added.pdf` beside the untouched `signed.pdf` | Screenshots of the status bar | 1.1.54 | "Signed, then changed" in the warning colour; "Signed by Test Signer (self-made)" for the untouched one |
+| Elliptic-curve certificates: P-256, P-384 and Ed25519 test certificates made with OpenSSL | Signing with each by the script step `dsign`; the same keys used by pyHanko to sign, and those files checked with `sigcheck` | 1.1.54 | The reader does not sign with them ("Only RSA certificates are supported in this version"). A file someone else signed with them shows "cannot be checked in this version"; the signer's name is now shown with it (it was empty) |
+| Black out on a picture two pages share: a box over part of it on page 1 only | Script steps; both pages rendered and compared with the original; the picture inside the copy read | 1.1.54 | Page 1 gets its own cut copy (the boxed pixels are blank in it); page 2 is identical to the original, dot for dot |
+| Black out on a scan with recognised text (the audit's `scan-ocr.pdf`): a box over the IBAN line and "Mark everywhere" for the name | Script steps; the copy's text read and checked with `inspect_pdf.py` | 1.1.54 | The name is gone from the whole file; the IBAN is gone where it was boxed and stays where it is printed a second time lower down, outside the box |
+| Memory at the highest zoom (800 %): the audit's 221 MB scanned file, pages 1 to 8, in a 3800 x 2000 window drawn as on a 200 % screen | Peak working set of the process | 1.1.54 | 218 MB at 800 %, 217 MB at Fit page; a small scan 133 MB |
+| Two readers remembering signatures at the same moment | The test `saved_signatures_survive_a_restart` now races two writers, 20 rounds | 1.1.54 | Before the lock file, the test failed in the first round; with it, all six signatures are kept every round |
 
 ## Measurements
 
@@ -175,14 +192,17 @@ Things no test covers and nobody has tried by hand. Each is a risk until someone
 
 - Printing on a real printer, and the Windows print dialog (only "Microsoft Print to PDF", by script).
 - The assistant and translation against a live AI service (only against a local stand-in).
-- Working with the mouse: selecting text, clicking links, dragging thumbnails, drawing a signature.
+- Working with the mouse: selecting text, clicking links, dragging thumbnails, drawing a signature. A web or mail link
+  is handed to Windows at once, without a question; only its address shows on hover (read in the code, not clicked).
 - Ctrl+Tab between tabs.
-- The Black out window with the mouse (dragging boxes, clicking one away), and on a real bank statement or a real scan.
+- The Black out window with the mouse (dragging boxes, clicking one away), and on a real bank statement (a made-up scan
+  with recognised text was checked by script).
 - The assistant's question panel clicked with the mouse (only pressed by script), and placing a saved signature through
   the assistant (no saved signature in the test data folder).
 - A screen reader (Narrator, NVDA) reading the window and pressing buttons; only UI Automation's list was checked.
-- The "Save changes to a signed document?" question and the "Signed, then changed" status line on screen.
-- Two readers saving signatures at the same time (the file is read again before each change; not raced by a test).
+- The "Save changes to a signed document?" question on screen (it is skipped in scripted runs).
+- Which key the assistant sends after a change of address was read in the code, not run: the saved Windows
+  credentials were not touched.
 - Scrolling by hand since pages are kept packed (a stutter when a page scrolls into view would show here).
 - The Compress window by hand, including its new messages.
 - Text recognition (OCR) from the Store package.
@@ -195,8 +215,8 @@ Things no test covers and nobody has tried by hand. Each is a risk until someone
 - Blacking out does not change attached files. The search of the written copy reports a marked text found in
   one (as "a place inside the file"), so the person is warned before sending it. Bookmarks and properties go
   only when they mention a text given to "Mark everywhere"; a box dragged by hand does not look at them.
->>>
-
-- In scripted runs, `find=` stalls on some damaged files instead of finishing (from the audit; not looked into).
+- Compressing and text recognition have no Cancel and no time limit: a helper that hangs keeps its window
+  waiting until the reader is closed.
+- The reader neither signs with nor checks elliptic-curve certificates (many national ID cards use them).
 - In a compressed file, the transparency mask of a reduced picture stays at its full size.
 <!-- by hand: end -->

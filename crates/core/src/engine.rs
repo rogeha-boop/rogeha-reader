@@ -369,20 +369,56 @@ impl Engine {
 
     /// The outline (bookmarks, table of contents) as a flat list. Empty when there is none.
     pub fn outline(&self) -> Vec<OutlineItem> {
-        fn walk(items: &[mupdf::Outline], level: usize, count: usize, out: &mut Vec<OutlineItem>) {
-            for item in items {
-                let page = item.dest.map(|d| d.loc.page_number as usize).filter(|p| *p < count);
-                let title = item.title.split_whitespace().collect::<Vec<_>>().join(" ");
-                out.push(OutlineItem { title, page, level });
-                // A broken file can nest without end; stop at a sensible depth and size.
-                if level < 12 && out.len() < 20_000 {
-                    walk(&item.down, level + 1, count, out);
+        // Read through MuPDF directly: the safe wrapper's `outlines()` reads every entry's title
+        // without checking it is there, and a damaged file whose entry has none ends the reader.
+        /// # Safety
+        /// `item` is null or an entry of an outline that stays alive during the walk.
+        unsafe fn walk(
+            fz: *mut mupdf_sys::fz_document,
+            mut item: *mut mupdf_sys::fz_outline,
+            level: usize,
+            count: usize,
+            out: &mut Vec<OutlineItem>,
+        ) {
+            // A broken file can nest or chain without end; stop at a sensible depth and size.
+            while !item.is_null() && out.len() < 20_000 {
+                // SAFETY: `item` is a live entry (see above); its strings are null or NUL-terminated.
+                unsafe {
+                    let raw = (*item).title;
+                    let title = if raw.is_null() {
+                        String::new()
+                    } else {
+                        std::ffi::CStr::from_ptr(raw).to_string_lossy().split_whitespace().collect::<Vec<_>>().join(" ")
+                    };
+                    let page = ((*item).page.page >= 0)
+                        .then(|| mupdf_sys::fz_page_number_from_location(raw_context(), fz, (*item).page))
+                        .filter(|p| *p >= 0)
+                        .map(|p| p as usize)
+                        .filter(|p| *p < count);
+                    out.push(OutlineItem { title, page, level });
+                    if level < 12 {
+                        walk(fz, (*item).down, level + 1, count, out);
+                    }
+                    item = (*item).next;
                 }
             }
         }
+        let base: &Document = self.doc.base();
         let mut out = Vec::new();
-        if let Ok(items) = self.doc.base().outlines() {
-            walk(&items, 0, self.sizes.len(), &mut out);
+        // SAFETY: `mupdf::Document` is a single `*mut fz_document` (asserted in `raw_pdf`) that
+        // stays alive while `self` is borrowed. The outline is dropped once, after the walk.
+        unsafe {
+            let fz = *(base as *const Document as *const *mut mupdf_sys::fz_document);
+            let mut error = std::ptr::null_mut();
+            let outline = mupdf_sys::mupdf_load_outline(raw_context(), fz, &mut error);
+            if !error.is_null() {
+                mupdf_sys::mupdf_drop_error(error);
+                return out;
+            }
+            walk(fz, outline, 0, self.sizes.len(), &mut out);
+            if !outline.is_null() {
+                mupdf_sys::fz_drop_outline(raw_context(), outline);
+            }
         }
         out
     }
