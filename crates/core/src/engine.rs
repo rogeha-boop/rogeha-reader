@@ -449,6 +449,25 @@ impl Engine {
         pixmap_to_rgb(&self.pixmap(page, scale)?)
     }
 
+    /// A page as it is printed: its content and form fields always, its comments and other
+    /// markup only when `comments` is set. With comments it is the same picture as [`render`](Self::render).
+    pub fn render_for_print(&self, page: usize, scale: f32, comments: bool) -> Result<PageImage> {
+        let p = self.doc.base().load_page(page as i32).map_err(err)?;
+        let ctm = Matrix::new_scale(scale, scale);
+        let area = p.bounds().map_err(err)?.transform(&ctm).round();
+        let mut pix = mupdf::Pixmap::new_with_rect(&Colorspace::device_rgb(), area, false).map_err(err)?;
+        pix.clear_with(255).map_err(err)?;
+        {
+            let device = mupdf::Device::from_pixmap(&pix).map_err(err)?;
+            p.run_contents(&device, &ctm).map_err(err)?;
+            if comments {
+                p.run_annotations(&device, &ctm).map_err(err)?;
+            }
+            p.run_widgets(&device, &ctm).map_err(err)?;
+        }
+        pixmap_to_image(&pix)
+    }
+
     fn pixmap(&self, page: usize, scale: f32) -> Result<mupdf::Pixmap> {
         let p = self.doc.base().load_page(page as i32).map_err(err)?;
         let ctm = Matrix::new_scale(scale, scale);

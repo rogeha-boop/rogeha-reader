@@ -26,6 +26,7 @@ mod pages_panel;
 mod pagestore;
 mod log;
 mod print;
+mod printwin;
 mod recovery;
 mod redact;
 mod session;
@@ -186,6 +187,7 @@ pub struct ReaderApp {
     session: session::Session,
     nav: navigate::Nav,
     print_busy: bool,
+    printing: printwin::PrintUi,
     assistant: assistant::AssistantUi,
     message: Option<(String, Instant, bool)>,
     after_save: AfterSave,
@@ -277,6 +279,7 @@ impl ReaderApp {
             },
             nav: navigate::Nav::default(),
             print_busy: false,
+            printing: printwin::PrintUi::default(),
             assistant: assistant::AssistantUi::default(),
             message: None,
             after_save: AfterSave::Nothing,
@@ -677,6 +680,8 @@ impl ReaderApp {
                         self.nav.links.insert(page, links);
                     }
                 }
+                // An empty answer is work that reports by itself (the print preview).
+                Event::Done(text) if text.is_empty() => {}
                 Event::Done(text) => {
                     self.print_busy = false;
                     self.info(text);
@@ -794,7 +799,7 @@ impl ReaderApp {
             self.open_dialog();
         }
         if hit(ctrl, Key::P) {
-            self.print();
+            self.open_print_window();
         }
         if hit(ctrl, Key::W) {
             self.close_tab(self.session.active);
@@ -946,7 +951,7 @@ impl ReaderApp {
                 self.save_as();
             }
             if icons::icon_button(ui, Icon::Print, false, has_doc).on_hover_text("Print (Ctrl+P)").clicked() {
-                self.print();
+                self.open_print_window();
             }
 
             ui.separator();
@@ -1589,6 +1594,7 @@ impl ReaderApp {
         }
         let idle = (self.doc.is_some() || self.session.password.is_some() || self.dev_steps.last().map_or(true, waits_for_file))
             && !self.print_busy
+            && !self.print_preview_busy()
             && !self.opening
             && self.last_want.is_empty()
             && !self.search.busy
@@ -1692,6 +1698,8 @@ impl ReaderApp {
                     }
                     "back" => self.go_back(),
                     "print" => self.dev_print(arg),
+                    "printwindow" => self.open_print_window(),
+                    "printpages" | "printfit" | "printgray" | "printnocomments" => self.dev_print_choice(name, arg),
                     // view=single | spread | cover
                     "view" => self.set_view(match arg {
                         "spread" => ViewMode::Spread,
@@ -1885,6 +1893,7 @@ impl ReaderApp {
         self.redact_window(&ctx);
         self.about_window(&ctx);
         self.ocr_window(&ctx);
+        self.print_window(&ctx);
         self.sign_window(&ctx);
         self.signatures_window(&ctx);
         self.run_dev(&ctx);

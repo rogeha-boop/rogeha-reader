@@ -3,7 +3,7 @@
 How the reader is built and why. This document describes the code as it is; keep it true with every
 build (see "Keeping this document current" at the end).
 
-Last updated for version 1.1.59 (1 December 2026). The version in the Microsoft Store is 1.1.47
+Last updated for version 1.1.60 (1 December 2026). The version in the Microsoft Store is 1.1.47
 (published 1 December 2026); `package/store-listing.md` keeps the list of Store versions.
 
 ## In one paragraph
@@ -153,7 +153,7 @@ UI afresh takes the same time (about 6 ms a frame). Frames are drawn only when s
 | `comments.rs` | Selecting text, markup, notes, the Comments panel |
 | `forms.rs` | Typing into fields on the page |
 | `sign.rs`, `dsign.rs` | Signing by hand; signing with a certificate and checking signatures |
-| `print.rs` | Printing (see below) |
+| `print.rs`, `printwin.rs` | Printing, and the Print window with its preview (see below) |
 | `compress.rs`, `ocr.rs` | The Compress and Recognise text windows; both start a helper process |
 | `stopper.rs` | Cancel for those helpers (see "Helper processes") |
 | `redact.rs` | The Black out window: marking boxes by dragging, by text, or on every page |
@@ -190,6 +190,18 @@ reader shows, comments and signatures included. To keep print jobs small, `print
 along its white space (between columns, lines and words) and sends only the pieces with ink: 16 grey
 levels for text, 256 for grey photos, colour only where there is colour. Cuts never run through ink,
 so no seam can show in letters. Windows only (GDI).
+
+**The Print window** (`printwin.rs`) is the reader's own, not Windows' print dialog. On the left: the
+printer (from Windows' list, the default one first, with "Ready", "Offline" or the jobs waiting), the pages
+(all, the current one, or a list such as `1-3, 7`), copies and collating, the size (real size with large
+pages shrunk, fit to the paper, or real size cut at the edges), colour or black and white, two-sided when
+the printer can, and whether comments and markup are printed; filled-in forms and placed signatures always
+are (`Engine::render_for_print` draws a page's content, form fields and, when asked, its annotations).
+"Printer settings…" opens the driver's own window for paper, tray and quality; its choices are kept for
+the job. On the right: each chosen page on its sheet, drawn from the paper and printable area the printer
+reports, placed and turned exactly as it will print (the same `placement` as the printing), in grey for
+black and white. The choices go into the printer's settings (DEVMODE) before the job starts; copies the
+driver cannot make are made by the reader.
 
 ## Compression
 
