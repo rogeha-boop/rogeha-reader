@@ -22,7 +22,35 @@ const LANGUAGES: [(&str, &str); 8] = [
     ("nld", "Dutch"),
     ("pol", "Polish"),
 ];
-const DATA_URL: &str = "https://github.com/tesseract-ocr/tessdata_fast/raw/main";
+/// A fixed release of the Tesseract project's "fast" language data, never the moving `main`
+/// branch, so every file can be checked against the fingerprint below.
+const DATA_URL: &str = "https://github.com/tesseract-ocr/tessdata_fast/raw/4.1.0";
+
+/// SHA-256 of each language file in that release. A download that does not match is thrown
+/// away, so a changed or damaged file is never used.
+const FINGERPRINTS: [(&str, &str); 8] = [
+    ("eng", "7d4322bd2a7749724879683fc3912cb542f19906c83bcc1a52132556427170b2"),
+    ("deu", "19d219bbb6672c869d20a9636c6816a81eb9a71796cb93ebe0cb1530e2cdb22d"),
+    ("fra", "ced037562e8c80c13122dece28dd477d399af80911a28791a66a63ac1e3445ca"),
+    ("ita", "b8f89e1e785118dac4d51ae042c029a64edb5c3ee42ef73027a6d412748d8827"),
+    ("spa", "6f2e04d02774a18f01bed44b1111f2cd7f3ba7ac9dc4373cd3f898a40ea6b464"),
+    ("por", "c4932b937207a9514b7514d518b931a99938c02a28a5a5a553f8599ed58b7deb"),
+    ("nld", "ced0e5e046a84c908a6aa7accbef9a232c4a5d9a8276691b81c6ee64d02963f6"),
+    ("pol", "c4476cdbc0e33d898d32345122b7be1cbf85ace15f920f06c7714756e1ef79b2"),
+];
+
+/// Windows' own `curl`, by its full path, so a `curl.exe` placed in the current folder or
+/// earlier on the PATH is never started instead.
+fn curl() -> PathBuf {
+    #[cfg(windows)]
+    if let Some(root) = std::env::var_os("SystemRoot") {
+        let system = PathBuf::from(root).join("System32").join("curl.exe");
+        if system.is_file() {
+            return system;
+        }
+    }
+    PathBuf::from("curl")
+}
 
 enum Msg {
     Progress(usize, usize),
@@ -80,7 +108,7 @@ fn download(codes: Vec<&'static str>) -> Result<(), String> {
         let partial = dir.join(format!("{code}.traineddata.part"));
         crate::agent_host::keep_files_out_of_helpers();
         let status = quiet(
-            Command::new("curl")
+            Command::new(curl())
                 .args(["--location", "--fail", "--silent", "--show-error", "--output"])
                 .arg(&partial)
                 .arg(format!("{DATA_URL}/{code}.traineddata"))
@@ -96,9 +124,32 @@ fn download(codes: Vec<&'static str>) -> Result<(), String> {
                 dir.display()
             ));
         }
+        let expected = FINGERPRINTS.iter().find(|(c, _)| *c == code).map(|(_, f)| *f);
+        let actual = std::fs::read(&partial).map(|bytes| rogeha_core::sha256_hex(&bytes)).unwrap_or_default();
+        if expected != Some(actual.as_str()) {
+            let _ = std::fs::remove_file(&partial);
+            return Err(format!(
+                "The downloaded language data for {code} is not the expected file, so it was not used. Try again later, or put {code}.traineddata into {}",
+                dir.display()
+            ));
+        }
         std::fs::rename(&partial, &target).map_err(|e| e.to_string())?;
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod fingerprint_tests {
+    use super::*;
+
+    #[test]
+    fn every_language_offered_has_a_fingerprint() {
+        for (code, _) in LANGUAGES {
+            assert!(FINGERPRINTS.iter().any(|(c, f)| *c == code && f.len() == 64), "{code}");
+        }
+        // The hash itself, on a known value.
+        assert_eq!(rogeha_core::sha256_hex(b"abc"), "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
+    }
 }
 
 fn run_helper(input: PathBuf, output: PathBuf, language: String, tx: &Sender<Msg>, wake: &dyn Fn()) -> Msg {

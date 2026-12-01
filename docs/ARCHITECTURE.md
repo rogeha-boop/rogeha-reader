@@ -3,7 +3,8 @@
 How the reader is built and why. This document describes the code as it is; keep it true with every
 build (see "Keeping this document current" at the end).
 
-Last updated for version 1.1.51 (1 December 2026).
+Last updated for version 1.1.52 (1 December 2026). The version in the Microsoft Store is 1.1.47
+(published 1 December 2026); `package/store-listing.md` keeps the list of Store versions.
 
 ## In one paragraph
 
@@ -62,6 +63,10 @@ journal, the image rewriter, font trimming, and making a font from mapped memory
 raw pointer out of the wrapper's one-field structs, with a compile-time check that the struct still has
 that size.
 
+**File types.** The reader opens PDF, EPUB, FictionBook (FB2), MOBI, comic archives (CBZ), XPS and
+OpenXPS. Editing, comments, forms, signing, blacking out, compressing and text recognition are for PDF
+only; the other kinds are read-only.
+
 **Undo and redo** use MuPDF's own journal. Every change goes through `Engine::edit`, which opens one
 journal operation around it, so one user action is one undo step, and a change that fails is rolled back.
 The history starts over when the document is saved, because saving reopens the file.
@@ -73,6 +78,24 @@ programs have it open. If one does, the save stops with a plain message and the 
 untouched: still unsaved, with its undo history. If the swap still fails (this reader's own other tab
 holds the file), the reader carries on from the written copy, moved to the temporary folder: the changes
 stay, still unsaved, but the undo history is lost. A failed save never loses a change.
+
+Before the window leaves a document with unsaved changes (opening another one, switching tabs, closing
+the tab or the window) it asks "Save them?". Before it saves changes into a digitally signed document
+it says what that means and asks again (see "Digital signatures").
+
+**Recovery copies** (`app/recovery.rs`). While a PDF has unsaved changes, the window has the document
+thread write a copy of it as it is now (`Engine::write_copy`, which leaves the document, its undo history
+and its file alone) to `recovery\` in the data folder, at most every ten seconds, with a small note naming
+the original and the reader's process. The copy is removed when the changes are saved or undone, or
+thrown away with "Don't save". At the next start, a copy whose reader is no longer running is offered: it
+is opened as "<name> (recovered).pdf" next to the original, which stays as it is.
+
+**Digital signatures** (`dsig.rs`). Signing uses SHA-256 and covers the whole file. Checking says, for
+each signature, whether what was signed is unchanged, whether the certificate is self-made (anyone can
+make one with any name), and whether something was added after signing; then it compares the file as it
+was signed with the file now and names what was added (pages, changes to what a page shows, comments or
+markup, form entries, a further signature). The status bar then says "Signed, then changed" in the
+warning colour. A change inside the signed part makes the signature "not valid".
 
 **Fonts.** When a document names a font it does not carry, MuPDF asks the reader. `fonts.rs` answers
 from the registry's list of installed fonts (by family and style) and, for Chinese, Japanese, Korean
@@ -128,9 +151,19 @@ UI afresh takes the same time (about 6 ms a frame). Frames are drawn only when s
 | `redact.rs` | The Black out window: marking boxes by dragging, by text, or on every page |
 | `assistant.rs` | The assistant panel; runs the tools the assistant asks for |
 | `about.rs` | About, and the address of the Feature overview page (opened by the toolbar button only) |
+| `recovery.rs` | Recovery copies of documents with unsaved changes (see "Saving") |
+| `log.rs` | `log.txt` in the data folder: the version at each start and the error messages shown, with the time |
 
 `icons.rs` draws the toolbar icons as vectors, `theme.rs` holds the Rogeha Studio design system's
 colours and type, and `install.rs` registers the reader with Windows (see "Installing").
+
+**Screen readers.** The window describes itself to screen readers (Narrator, NVDA) through AccessKit,
+switched on in egui-winit; the description is only built once a screen reader asks for it. Toolbar
+buttons, which show only an icon, tell it their names (`icons.rs`). The pages themselves are pictures
+and are not read out.
+
+**Links in documents.** Only web and mail links are opened. Links to programs, files and network shares,
+and launch actions, are refused.
 
 **Tabs are light.** Only the tab in front holds its document. Switching tabs reopens the file at the
 remembered page and zoom.
@@ -216,7 +249,9 @@ argument:
 | `--ocr <in> <out> <language> <data folder>` | Text recognition | The same, and it is slow |
 
 A helper prints one line of JSON with its result. If it ends without one, the window reports that the
-file could not be processed, and keeps running.
+file could not be processed, removes the compressor's working copies (`<name>.pdf.rr-1` to `.rr-5`)
+and keeps running. Working copies older than a day that a helper or a save left in the folders of
+recent files are removed at the next start.
 
 ## The assistant (`crates/agent`)
 
@@ -237,25 +272,38 @@ output.
   Deleting pages and placing a signature ask every time, even after "Allow all". Reading tools
   (`get_document_info`, `get_pages`, `search`, `go_to_page`, `get_form_fields`) do not ask.
 - **The key** is kept in the Windows credential store, never in a file.
+- **Translation** is an ordinary question to the assistant ("Translate the page I am looking at into …").
 
 ## What is stored, and where
 
 | What | Where |
 | --- | --- |
 | Recent files, open tabs, dark pages, translation language | `state.json` in the reader's data folder |
-| Saved signatures | `signatures.json` and picture files in the same folder |
+| Saved signatures | `signatures.json` and picture files (named after their content) in the same folder |
 | Text recognition language data | `tessdata` in the same folder, downloaded on request |
 | Assistant settings (provider, model) | `assistant.json` in the same folder |
+| Copies of documents with unsaved changes | `recovery` in the same folder, while there are such changes |
+| What went wrong | `log.txt` in the same folder, under half a megabyte; no document content |
 | The assistant's key | Windows Credential Manager |
+
+Several readers can run on one data folder. Every settings file is written next to itself first and then
+put in place, so it is never half written. Before writing `state.json` a reader reads it again and keeps
+the recent files another reader added; saving or forgetting a signature changes the list as it is in the
+file at that moment.
 
 `ROGEHA_DATA_DIR` points the reader at another data folder; the scripted checks use it so the user's own
 settings are neither shown nor changed.
 
 ## When the reader goes online
 
-Only in three cases, each started by the user: the assistant (the text of the pages a question needs goes
-to the chosen service), the one-time download of language data for text recognition, and the Feature
-overview button, which opens the reader's page on rogehastudio.com in the browser.
+Only when the user starts it:
+
+- the assistant, including translation (the text of the pages a question needs goes to the chosen service);
+- the one-time download of language data for text recognition: the Tesseract project's "fast" data,
+  release 4.1.0, from GitHub, fetched with Windows' own `curl` (started by its full path in the Windows
+  folder) and checked against its SHA-256 before it is used;
+- the Feature overview button, and the Source code and Legal notice links in About, which open a page in
+  the browser.
 
 The links to rogehastudio.com end in a tag, so the website's own visitor count can tell pages opened from
 the reader apart from other visits: Feature overview with `?from=app`, and the Legal notice in About,
@@ -289,6 +337,10 @@ About shows it with the commit's short id.
 The reader was 1.0 up to build 42 and is 1.1 from build 43 (16 November 2026). The build number keeps
 counting across minor versions, so 1.1 starts at 1.1.43, not 1.1.0.
 
+**Licences.** The reader and MuPDF (by Artifex Software) are under the GNU Affero General Public
+License, version 3 or later; Tesseract, used for text recognition, under the Apache License 2.0. About
+names them.
+
 ## Checking it
 
 - **Automated tests:** `cargo test --release`. `docs/TEST-REPORT.md` has the current results.
@@ -312,7 +364,8 @@ counting across minor versions, so 1.1 starts at 1.1.43, not 1.1.0.
 - The undo history starts over on save.
 - Blacking out does not change files attached to the PDF; the check of the written copy reports a marked
   text found in one. Bookmarks and properties are looked at only for texts given to "Mark everywhere".
-- The installer (not the Store package) needs the Visual C++ runtime to be present on the computer.
+- The installer (not the Store package) needs the Visual C++ runtime to be present on the computer, and
+  is not code-signed. MuPDF is built through MSBuild, whose build has no switch for a built-in C runtime.
 
 More detail on these, with numbers, is in `PLAN.md` under "Known gaps".
 

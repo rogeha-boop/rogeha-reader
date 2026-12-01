@@ -31,3 +31,9 @@ pub use redact::{RedactArea, RedactReport};
 pub use forms::{FieldKind, FormField};
 pub use engine::{Engine, HitQuad, LinkTarget, OutlineItem, PageImage, PageLink, PageRgb, render_svg};
 pub use worker::{DocInfo, Event, RenderKey, Request, Worker};
+
+/// The SHA-256 of some bytes, as 64 lower-case hex digits (checking downloaded files).
+pub fn sha256_hex(bytes: &[u8]) -> String {
+    use rsa::sha2::{Digest, Sha256};
+    Sha256::digest(bytes).iter().map(|b| format!("{b:02x}")).collect()
+}

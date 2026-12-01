@@ -94,6 +94,9 @@ pub enum Request {
     /// [`Event::Redacted`], which says where a term could still be found in the copy. Nothing is
     /// written when the redaction fails.
     Redact { areas: Vec<RedactArea>, terms: Vec<String>, target: PathBuf },
+    /// Write the document as it is now to `target`, changing nothing else (a recovery copy).
+    /// Not answered.
+    WriteCopy { target: PathBuf },
     /// Every place a text occurs, also on hidden layers and across a hyphen at a line end, for
     /// marking it to black out; answered with [`Event::FoundAll`].
     FindAll { query: String },
@@ -416,6 +419,12 @@ fn handle(st: &mut State, req: Request, emit: &impl Fn(Event) -> bool) -> bool {
             let Some(engine) = &st.engine else { return true };
             let hits = find_all(engine, &query);
             emit(Event::SearchResults { query, hits })
+        }
+        Request::WriteCopy { target } => {
+            if let Some(engine) = &st.engine {
+                let _ = engine.write_copy(&target);
+            }
+            true
         }
         Request::FindAll { query } => {
             let Some(engine) = st.engine.as_mut() else { return true };

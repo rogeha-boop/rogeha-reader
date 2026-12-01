@@ -6,10 +6,10 @@ and checks by hand is kept by people: change it when such a check is done or a k
 
 | | |
 | --- | --- |
-| Version tested | 1.1.50 (commit `963345c`, plus changes not yet committed) |
+| Version tested | 1.1.51 (commit `0d68490`, plus changes not yet committed) |
 | Date | 1 December 2026 |
 | Command | `cargo test --release` |
-| Result | **All 57 automated tests passed** |
+| Result | **All 59 automated tests passed** |
 
 The version above is the build the tests ran on. Committing this report adds one to the build number.
 
@@ -19,10 +19,10 @@ The version above is the build the tests ran on. Committing this report adds one
 | --- | --- | --- | --- |
 | Assistant | 2 | 2 | 0 |
 | Engine, small parts | 7 | 7 | 0 |
-| tests\failed_save.rs (target\release\deps\failed_save-fdb431f8cb7be567.exe) | 1 | 1 | 0 |
+| tests\failed_save.rs (target\release\deps\failed_save-fe55f5fb0385fd22.exe) | 1 | 1 | 0 |
 | Engine, on real documents | 28 | 28 | 0 |
-| Reader | 19 | 19 | 0 |
-| **All** | **57** | **57** | **0** |
+| Reader | 21 | 21 | 0 |
+| **All** | **59** | **59** | **0** |
 
 ### Assistant
 
@@ -47,7 +47,7 @@ Dates, signature encoding, font names (crates/core, unit tests).
 | The closest installed face is tried first | passed |
 | The standard fonts stay built in | passed |
 
-### tests\failed_save.rs (target\release\deps\failed_save-fdb431f8cb7be567.exe)
+### tests\failed_save.rs (target\release\deps\failed_save-fe55f5fb0385fd22.exe)
 
 .
 
@@ -98,6 +98,7 @@ Page store, printing, dark pages, the assistant's citations, page layout (crates
 | --- | --- |
 | Website links say they come from the app | passed |
 | Citations become links | passed |
+| Every language offered has a fingerprint | passed |
 | A dot is read as red green blue | passed |
 | Packing and unpacking gives the same page back | passed |
 | A quarter turn moves the top left corner to the top right | passed |
@@ -107,6 +108,7 @@ Page store, printing, dark pages, the assistant's citations, page layout (crates
 | Rows are packed and padded to four bytes | passed |
 | Stretches closer than the gap count as one | passed |
 | White rows and wide white gaps cut the page | passed |
+| A recovered copy is named after the original | passed |
 | A text hit is marked a little larger than its letters | passed |
 | The copy is named after the original | passed |
 | A place survives being written and read | passed |
@@ -146,6 +148,12 @@ each line says which build it was done on.
 | Audit fix 1, a failed save: a form filled and saved with the assistant panel open, and with it closed | Script steps `ai`, `fill`, `save`; the saved file read with PyMuPDF | 1.1.51 | Saved both times; the new test `a_failed_save_keeps_the_changes` covers a file held open by another program and by this one |
 | Audit fix 2, Black out: the audit's `statement.pdf` (hidden layer, hyphenated name, sticky note, link, visible and hidden form field, tags, script, private page data, bookmarks, properties, metadata block), "Mark everywhere" for the IBAN and the name | Script steps `redact`, `redactfind` (twice), `redactsave`; the copy checked with the audit's `inspect_pdf.py`; page 2 looked at | 1.1.51 | "Raw sweep of file bytes: nothing", no page text with either; the address stays; bookmarks, properties and metadata gone; the reader's message lists what it took out |
 | Audit fix 3, the assistant: the audit's stand-in service answering a plain "Summarise this document" with a field fill, a note, a page turn, a signature and a page deletion | Script steps `ask`, `assistantanswer=deny/all`, `answer=allow/all/deny`; the file read with PyMuPDF; the panel looked at | 1.1.51 | Nothing changes until a change is allowed in the panel; "Don't allow" refuses only that change; "Allow all" lets the rest of that answer through but deleting pages still asks |
+| Audit fix 4, signed then changed: the audit's `signed-edit.pdf` and `tamper-added.pdf` | `sigcheck` example | 1.1.52 | "changes to what page 1 shows", and "a page" plus that for the added page; the status bar shows "Signed, then changed" in the warning colour (the rule is in the code; not looked at on screen) |
+| Audit fix 5, recovery copy: a form entry, then the process ended as in a crash, then the reader started again | Script step `fill`, `Stop-Process`; the offer answered with Enter; files read with PyMuPDF | 1.1.52 | The offer appears; "form (recovered).pdf" holds the entry, the original is unchanged, the recovery folder is empty afterwards. After a normal save no recovery copy is left |
+| Audit fix 6, two readers on one data folder: B opens a second file, then A is closed with its window's close | `state.json` read after each | 1.1.52 | Both files listed; A's own file first |
+| Audit fix 7, working copies: old `.pdf.rr-1`, `.rr-2` and `.rr-saving` files, a fresh `.rr-3` and a `.txt.rr-1` in a recent file's folder | Two starts of the reader | 1.1.52 | The old PDF working copies are gone; the fresh one and the text file stay |
+| Audit fix 8, screen readers: the window with a document open | Windows UI Automation, listing the window's elements | 1.1.52 | 34 elements (was: none besides the title): every toolbar button by name, the zoom, the page box |
+| Language data from the fixed release 4.1.0, checked by its SHA-256 | Script step `ocrdownload` into a scratch folder | 1.1.52 | `eng.traineddata` downloaded through `C:\Windows\System32\curl.exe` and accepted; the eight fingerprints were taken from that release |
 
 ## Measurements
 
@@ -171,6 +179,9 @@ Things no test covers and nobody has tried by hand. Each is a risk until someone
 - The Black out window with the mouse (dragging boxes, clicking one away), and on a real bank statement or a real scan.
 - The assistant's question panel clicked with the mouse (only pressed by script), and placing a saved signature through
   the assistant (no saved signature in the test data folder).
+- A screen reader (Narrator, NVDA) reading the window and pressing buttons; only UI Automation's list was checked.
+- The "Save changes to a signed document?" question and the "Signed, then changed" status line on screen.
+- Two readers saving signatures at the same time (the file is read again before each change; not raced by a test).
 - Scrolling by hand since pages are kept packed (a stutter when a page scrolls into view would show here).
 - The Compress window by hand, including its new messages.
 - Text recognition (OCR) from the Store package.
@@ -186,6 +197,8 @@ Things no test covers and nobody has tried by hand. Each is a risk until someone
   only when they mention a text given to "Mark everywhere"; a box dragged by hand does not look at them.
 - Windows shows a freshly installed reader in its "Select an app" list only after it has been picked once
   through "Choose an app on your PC" (the installer; the Store package does not have this).
-- The installer is not code-signed, so SmartScreen may warn.
+- The installer is not code-signed, so SmartScreen may warn. It still needs the Visual C++ runtime: MuPDF is
+  built through MSBuild, whose build has no switch for a built-in C runtime yet.
+- In scripted runs, `find=` stalls on some damaged files instead of finishing (from the audit; not looked into).
 - In a compressed file, the transparency mask of a reduced picture stays at its full size.
 <!-- by hand: end -->

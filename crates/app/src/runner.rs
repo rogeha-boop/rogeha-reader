@@ -6,6 +6,9 @@
 //! frame is handed to the OS with `softbuffer`. No graphics driver is loaded into the app.
 //!
 //! Frames are only drawn when something changes (input, a finished page render, a timer).
+//!
+//! Screen readers: the window is described to them through AccessKit. The description is only
+//! built once a screen reader asks for it, so it costs nothing otherwise.
 
 use std::num::NonZeroU32;
 use std::rc::Rc;
@@ -16,7 +19,7 @@ use egui::{ViewportBuilder, ViewportCommand, ViewportEvent, ViewportId};
 use egui_software_backend::{BufferMutRef, ColorFieldOrder, EguiSoftwareRender};
 use winit::application::ApplicationHandler;
 use winit::event::WindowEvent;
-use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop, OwnedDisplayHandle};
+use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop, EventLoopProxy, OwnedDisplayHandle};
 use winit::window::{Window, WindowId};
 
 use crate::app::dot;
@@ -27,6 +30,14 @@ type AppFactory = Box<dyn FnOnce(&egui::Context) -> ReaderApp>;
 enum UserEvent {
     /// Another thread (or egui itself) wants a repaint at this time.
     Repaint(Instant),
+    /// A screen reader asked for the window's description, or to press something in it.
+    AccessKit(egui_winit::accesskit_winit::Event),
+}
+
+impl From<egui_winit::accesskit_winit::Event> for UserEvent {
+    fn from(event: egui_winit::accesskit_winit::Event) -> Self {
+        UserEvent::AccessKit(event)
+    }
 }
 
 struct Gfx {
@@ -38,6 +49,7 @@ struct Gfx {
 
 struct Runner {
     ctx: egui::Context,
+    proxy: EventLoopProxy<UserEvent>,
     builder: ViewportBuilder,
     sb_context: softbuffer::Context<OwnedDisplayHandle>,
     renderer: EguiSoftwareRender,
@@ -58,14 +70,16 @@ pub fn run(
         .map_err(|e| e.to_string())?;
     let ctx = egui::Context::default();
     let proxy = event_loop.create_proxy();
+    let repaint = proxy.clone();
     ctx.set_request_repaint_callback(move |info| {
-        let _ = proxy.send_event(UserEvent::Repaint(Instant::now() + info.delay));
+        let _ = repaint.send_event(UserEvent::Repaint(Instant::now() + info.delay));
     });
     let sb_context = softbuffer::Context::new(event_loop.owned_display_handle())
         .map_err(|e| e.to_string())?;
 
     let mut runner = Runner {
         ctx,
+        proxy,
         // Created hidden and shown after the first frame is ready, so there is no white flash.
         builder: builder.with_visible(false),
         sb_context,
@@ -215,7 +229,7 @@ impl ApplicationHandler<UserEvent> for Runner {
             Ok(s) => s,
             Err(e) => return self.fail(el, format!("Could not create the window surface: {e}")),
         };
-        let state = egui_winit::State::new(
+        let mut state = egui_winit::State::new(
             self.ctx.clone(),
             ViewportId::ROOT,
             &window,
@@ -223,6 +237,8 @@ impl ApplicationHandler<UserEvent> for Runner {
             None,
             None,
         );
+        // Before the window is shown, as AccessKit requires.
+        state.init_accesskit(el, &window, self.proxy.clone());
         if let Some(factory) = self.factory.take() {
             self.app = Some(factory(&self.ctx));
         }
@@ -233,7 +249,22 @@ impl ApplicationHandler<UserEvent> for Runner {
     }
 
     fn user_event(&mut self, _el: &ActiveEventLoop, event: UserEvent) {
-        let UserEvent::Repaint(when) = event;
+        let when = match event {
+            UserEvent::Repaint(when) => when,
+            UserEvent::AccessKit(event) => {
+                use egui_winit::accesskit_winit::WindowEvent as Ak;
+                match event.window_event {
+                    Ak::InitialTreeRequested => self.ctx.enable_accesskit(),
+                    Ak::ActionRequested(request) => {
+                        if let Some(gfx) = &mut self.gfx {
+                            gfx.state.on_accesskit_action_request(request);
+                        }
+                    }
+                    Ak::AccessibilityDeactivated => self.ctx.disable_accesskit(),
+                }
+                Instant::now()
+            }
+        };
         if when <= Instant::now() {
             if let Some(gfx) = &self.gfx {
                 gfx.window.request_redraw();

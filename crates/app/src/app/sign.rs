@@ -148,11 +148,31 @@ fn load_saved() -> Vec<Ready> {
     out
 }
 
+/// Remember a signature, first among the saved ones. The list is read from the file again
+/// first, so a signature another reader saved meanwhile is kept.
+fn remember_signature(sig: Ready) -> Result<Vec<Ready>, String> {
+    let mut list = load_saved();
+    list.retain(|s| s.art != sig.art);
+    list.insert(0, sig);
+    list.truncate(MAX_SAVED);
+    store_saved(&list)?;
+    Ok(list)
+}
+
+/// Forget a saved signature, from the list as it is in the file now.
+fn forget_signature(art: &SignatureArt) -> Result<Vec<Ready>, String> {
+    let mut list = load_saved();
+    list.retain(|s| &s.art != art);
+    store_saved(&list)?;
+    Ok(list)
+}
+
 fn store_saved(saved: &[Ready]) -> Result<(), String> {
     let dir = super::app_data_dir();
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     let mut items = Vec::new();
-    for (i, sig) in saved.iter().enumerate() {
+    let mut pictures = Vec::new();
+    for sig in saved {
         let mut item = serde_json::json!({ "aspect": sig.aspect, "ink": sig.ink });
         match &sig.art {
             SignatureArt::Strokes(strokes) => {
@@ -166,8 +186,13 @@ fn store_saved(saved: &[Ready]) -> Result<(), String> {
                 item["text"] = text.clone().into();
             }
             SignatureArt::Image { rgba, width, height } => {
-                let file = format!("signature-{i}.rgba");
-                std::fs::write(dir.join(&file), rgba).map_err(|e| e.to_string())?;
+                // Named after its content, so two readers never write different pictures to
+                // one file.
+                let file = format!("signature-{:016x}.rgba", fingerprint(rgba));
+                if !dir.join(&file).exists() {
+                    super::write_file_safely(&dir.join(&file), rgba).map_err(|e| e.to_string())?;
+                }
+                pictures.push(file.clone());
                 item["kind"] = "image".into();
                 item["width"] = (*width).into();
                 item["height"] = (*height).into();
@@ -176,7 +201,22 @@ fn store_saved(saved: &[Ready]) -> Result<(), String> {
         }
         items.push(item);
     }
-    std::fs::write(store_file(), serde_json::Value::Array(items).to_string()).map_err(|e| e.to_string())
+    super::write_file_safely(&store_file(), serde_json::Value::Array(items).to_string().as_bytes()).map_err(|e| e.to_string())?;
+    // Pictures no saved signature uses any more.
+    if let Ok(entries) = std::fs::read_dir(&dir) {
+        for entry in entries.flatten() {
+            let name = entry.file_name().to_string_lossy().into_owned();
+            if name.starts_with("signature-") && name.ends_with(".rgba") && !pictures.contains(&name) {
+                let _ = std::fs::remove_file(entry.path());
+            }
+        }
+    }
+    Ok(())
+}
+
+/// FNV-1a: a short name for a picture's bytes.
+fn fingerprint(bytes: &[u8]) -> u64 {
+    bytes.iter().fold(0xcbf2_9ce4_8422_2325u64, |h, b| (h ^ *b as u64).wrapping_mul(0x0000_0100_0000_01b3))
 }
 
 impl ReaderApp {
@@ -410,11 +450,9 @@ impl ReaderApp {
                         place = current.clone();
                         if self.sign.remember {
                             if let Some(sig) = current {
-                                self.sign.saved.retain(|s| s.art != sig.art);
-                                self.sign.saved.insert(0, sig);
-                                self.sign.saved.truncate(MAX_SAVED);
-                                if let Err(e) = store_saved(&self.sign.saved) {
-                                    self.sign.picture_error = Some(format!("Could not remember the signature: {e}"));
+                                match remember_signature(sig) {
+                                    Ok(list) => self.sign.saved = list,
+                                    Err(e) => self.sign.picture_error = Some(format!("Could not remember the signature: {e}")),
                                 }
                             }
                         }
@@ -443,8 +481,10 @@ impl ReaderApp {
             self.load_picture();
         }
         if let Some(i) = forget {
-            self.sign.saved.remove(i);
-            let _ = store_saved(&self.sign.saved);
+            let art = self.sign.saved.remove(i).art;
+            if let Ok(list) = forget_signature(&art) {
+                self.sign.saved = list;
+            }
         }
         if let Some(sig) = place {
             self.start_placing(sig);

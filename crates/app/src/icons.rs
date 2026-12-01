@@ -3,11 +3,12 @@
 //!
 //! `Find` and `About` are the design system's own `search` and `info-circle` icons, copied
 //! point for point. The system has no icons for the other actions, so those are drawn here
-//! to the same rules. Every button carries a tooltip with the action's name.
+//! to the same rules. Every button carries a tooltip with the action's name, and tells screen
+//! readers that name.
 
 use std::f32::consts::PI;
 
-use egui::{Color32, Pos2, Response, Sense, Shape, Stroke, StrokeKind, Ui, Vec2};
+use egui::{Color32, Pos2, Response, Sense, Shape, Stroke, StrokeKind, Ui, Vec2, Role, WidgetInfo};
 
 #[derive(Clone, Copy)]
 pub enum Icon {
@@ -38,6 +39,32 @@ const ICON: f32 = 20.0;
 const BUTTON: Vec2 = Vec2::new(32.0, 26.0);
 
 /// A toolbar button showing an icon. `selected` draws it as the active choice.
+/// What a screen reader says for an icon.
+fn name(icon: Icon) -> &'static str {
+    match icon {
+        Icon::Open => "Open",
+        Icon::Save => "Save",
+        Icon::SaveAs => "Save as",
+        Icon::Print => "Print",
+        Icon::Undo => "Undo",
+        Icon::Redo => "Redo",
+        Icon::Outline => "Outline",
+        Icon::ZoomOut => "Zoom out",
+        Icon::ZoomIn => "Zoom in",
+        Icon::FitWidth => "Fit width",
+        Icon::FitPage => "Fit page",
+        Icon::RotateLeft => "Rotate left",
+        Icon::RotateRight => "Rotate right",
+        Icon::Pages => "Pages",
+        Icon::Sign => "Sign",
+        Icon::Comments => "Comments",
+        Icon::Find => "Find",
+        Icon::Assistant => "Assistant",
+        Icon::Features => "Feature overview",
+        Icon::About => "About",
+    }
+}
+
 pub fn icon_button(ui: &mut Ui, icon: Icon, selected: bool, enabled: bool) -> Response {
     icon_button_with_text(ui, icon, "", selected, enabled)
 }
@@ -67,6 +94,8 @@ pub fn icon_button_with_text(ui: &mut Ui, icon: Icon, text: &str, selected: bool
             ui.painter().galley(pos, galley, ink);
         }
     }
+    let label = if text.is_empty() { name(icon).to_owned() } else { format!("{} {text}", name(icon)) };
+    response.widget_info(|| WidgetInfo::selected(Role::Button, enabled, selected, &label));
     response
 }
 
@@ -89,6 +118,7 @@ pub fn menu_button(ui: &mut Ui, label: &str, enabled: bool) -> Response {
         let at = |x: f32, y: f32| centre + Vec2::new(x - 12.0, y - 12.0) * unit;
         ui.painter().add(Shape::line(vec![at(6.0, 9.0), at(12.0, 15.0), at(18.0, 9.0)], Stroke::new(1.75 * unit.max(0.8), ink)));
     }
+    response.widget_info(|| WidgetInfo::labeled(Role::Button, enabled, label));
     response
 }
 

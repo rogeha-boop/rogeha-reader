@@ -651,6 +651,22 @@ impl Engine {
         Ok(added)
     }
 
+    /// Write the document as it is now to `target` (a recovery copy), leaving everything else
+    /// alone: the document stays unsaved, keeps its undo history and keeps reading from its
+    /// own file. PDF only.
+    pub fn write_copy(&self, target: &Path) -> Result<()> {
+        let Doc::Pdf(doc) = &self.doc else { return Err("Only PDF files can be saved".into()) };
+        let mut tmp = target.as_os_str().to_owned();
+        tmp.push(".rr-saving");
+        let tmp = PathBuf::from(tmp);
+        // No clean-up options: they would renumber the objects of the document in memory.
+        doc.save_with_options(tmp.to_str().ok_or("File path is not valid Unicode")?, PdfWriteOptions::default()).map_err(err)?;
+        std::fs::rename(&tmp, target).map_err(|e| {
+            let _ = std::fs::remove_file(&tmp);
+            e.to_string()
+        })
+    }
+
     /// Save changes. `target = None` overwrites the opened file.
     ///
     /// MuPDF reads the open file lazily, so we never write over it directly: the new file

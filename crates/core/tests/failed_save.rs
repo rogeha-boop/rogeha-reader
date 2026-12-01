@@ -53,6 +53,16 @@ fn a_failed_save_keeps_the_changes() {
     assert_eq!(Engine::open(&path).unwrap().page_sizes()[0], (100.0, 200.0), "the file is unchanged");
     drop(held);
 
+    // A recovery copy can be written meanwhile without touching the document.
+    let copy = path.with_extension("recovery.pdf");
+    engine.edit(|e| e.rotate_pages(&[0], 90)).unwrap();
+    engine.write_copy(&copy).unwrap();
+    assert!(engine.is_dirty() && engine.can_undo(), "still unsaved, Undo still there");
+    assert_eq!(Engine::open(&copy).unwrap().page_sizes()[0], (100.0, 200.0), "the copy has both turns");
+    engine.undo().unwrap();
+    assert!(turned(&engine), "undo after writing a copy works");
+    std::fs::remove_file(&copy).unwrap();
+
     // Once the file is free, saving works and writes the change.
     engine.save(None).unwrap();
     assert!(!engine.is_dirty());

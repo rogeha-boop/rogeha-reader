@@ -103,7 +103,12 @@ impl Config {
         let dir = data_dir();
         let _ = std::fs::create_dir_all(&dir);
         let v = json!({ "provider": self.provider, "model": self.model, "base_url": self.base_url, "effort": self.effort });
-        let _ = std::fs::write(dir.join("assistant.json"), v.to_string());
+        // Written next to it first, then put in place, so a reader starting meanwhile never
+        // reads half a file.
+        let (file, temporary) = (dir.join("assistant.json"), dir.join(format!("assistant.json.{}.tmp", std::process::id())));
+        if std::fs::write(&temporary, v.to_string()).is_ok() && std::fs::rename(&temporary, &file).is_err() {
+            let _ = std::fs::remove_file(&temporary);
+        }
     }
 
     fn key_name(&self) -> &'static str {

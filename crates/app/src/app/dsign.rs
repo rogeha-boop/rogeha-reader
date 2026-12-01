@@ -233,6 +233,32 @@ impl ReaderApp {
         self.digital.busy
     }
 
+    /// Something was added to the file after its last signature: no signature covers the whole
+    /// file. (An earlier signature never does when a later one was added.)
+    fn changed_after_signing(&self) -> bool {
+        let list = &self.digital.list;
+        !list.is_empty() && list.iter().all(|s| !s.covers_whole_file) && list.iter().any(|s| matches!(s.status, SignatureStatus::Intact))
+    }
+
+    /// Before the reader saves changes into a signed document: say what that means, and ask.
+    /// True to go ahead.
+    pub(super) fn signed_save_ok(&mut self) -> bool {
+        if self.digital.list.is_empty() || !self.dev_steps.is_empty() {
+            return true;
+        }
+        let answer = rfd::MessageDialog::new()
+            .set_title("Save changes to a signed document?")
+            .set_level(rfd::MessageLevel::Warning)
+            .set_description(
+                "This document is digitally signed. Your changes are added after the signature: what was signed stays \
+                 intact, but anyone who checks the signature will see that the document was changed after signing.\n\n\
+                 Save anyway?",
+            )
+            .set_buttons(rfd::MessageButtons::YesNo)
+            .show();
+        matches!(answer, rfd::MessageDialogResult::Yes)
+    }
+
     /// One line for the status bar, and whether it is a warning.
     pub(super) fn signature_summary(&self) -> Option<(String, bool)> {
         let list = &self.digital.list;
@@ -240,6 +266,8 @@ impl ReaderApp {
         let broken = list.iter().filter(|s| matches!(s.status, SignatureStatus::Broken(_))).count();
         Some(if broken > 0 {
             (format!("Signature problem ({broken} of {})", list.len()), true)
+        } else if self.changed_after_signing() {
+            ("Signed, then changed".to_owned(), true)
         } else if list.len() == 1 {
             (format!("Signed by {}", first.signer), false)
         } else {
@@ -279,8 +307,13 @@ impl ReaderApp {
                         SignatureStatus::Intact => {
                             if s.covers_whole_file {
                                 ui.label("The document has not been changed since it was signed.");
+                            } else if s.added_after.is_empty() {
+                                ui.colored_label(ui.visuals().warn_fg_color, "The signed content is unchanged, but something was added to the document afterwards.");
                             } else {
-                                ui.label("The signed content is unchanged. Something was added to the document afterwards (for example a comment or another signature).");
+                                ui.colored_label(
+                                    ui.visuals().warn_fg_color,
+                                    format!("The signed content is unchanged, but this was added to the document afterwards: {}.", s.added_after.join(", ")),
+                                );
                             }
                             let identity = if s.self_signed {
                                 "The certificate is self-signed: anyone can make one with any name, so the signer's identity is not confirmed."
