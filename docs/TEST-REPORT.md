@@ -196,6 +196,7 @@ each line says which build it was done on.
 | By mouse: the audit's `links.pdf`; a second tab opened with Ctrl+T; Ctrl+Tab | Hovered and clicked; tabs looked at | 1.1.57 | Hover shows the address. The link to `calc.exe` is refused ("This kind of link is not opened: …"); the web link hands the address to Windows and the browser comes forward (its page was not seen: the browser is outside what the check could look at). The mail link was not clicked. Ctrl+T opens a file in a new tab, asking first about unsaved changes in the current one; Ctrl+Tab switches both ways |
 | By mouse: page 2's thumbnail dragged above page 1 in the Pages panel; the 40-page scan scrolled with the wheel, 10, 30 and 60 notches | Looked at | 1.1.57 | The pages swap and the tab shows unsaved changes. While scrolling, every page shown was drawn; no blank page seen |
 | Elliptic-curve signatures in the reader: a file signed by pyHanko with a P-384 key | Script step `signatures`, screenshot | 1.1.58 | "Signed by EC Test p384-sha384", "The document has not been changed since it was signed"; the status bar names the signer |
+| Printing on a real printer, through the Windows print dialog | By the owner, with the Store app | 1.1.47 | Printed. The printing code has not changed since |
 
 ## Measurements
 
@@ -214,7 +215,6 @@ On a laptop with a 2880 x 1800 screen at 200%, window 2200 x 1640 dots.
 
 Things no test covers and nobody has tried by hand. Each is a risk until someone does.
 
-- Printing on a real printer, and the Windows print dialog (only "Microsoft Print to PDF", by script).
 - The assistant and translation against a live AI service (only against a local stand-in).
 - A mail link clicked (the same code as a web link, which was clicked). A web or mail link is handed to Windows at
   once, without a question; only its address shows on hover.
