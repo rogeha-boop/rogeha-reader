@@ -3,7 +3,7 @@
 How the reader is built and why. This document describes the code as it is; keep it true with every
 build (see "Keeping this document current" at the end).
 
-Last updated for version 1.1.60 (1 December 2026). The version in the Microsoft Store is 1.1.47
+Last updated for version 1.1.61 (1 December 2026). The version in the Microsoft Store is 1.1.47
 (published 1 December 2026); `package/store-listing.md` keeps the list of Store versions.
 
 ## In one paragraph
@@ -358,6 +358,12 @@ anywhere else.
   (`RogehaStudio.RogehaReaderTest`), so it installs beside the Store app, signed with a test
   certificate, and with its own pictures (`package/Assets-test`): the same icon with orange strata
   where the Store app's are blue, so the two are told apart at a glance.
+  The same goes for any copy that is not the Store app, such as one started from `target
+elease`: the
+  reader asks Windows for its package (`install::is_store_app`, true only for `RogehaStudio.RogehaReader`)
+  and otherwise shows the orange window icon (`assets/icon-64-test.rgba`, from
+  `assets/rogeha-reader-icon-test.svg`) and "Rogeha Reader (test)" in its title. The program file's own
+  icon stays blue, since the same file goes into the Store package.
 - **The installer** (`crates/setup`), internal only: copies the two programs into
   `%LOCALAPPDATA%\Programs\Rogeha Reader` for the current user and has the reader register itself
   (`install.rs`): "Open with" for its file types, an entry under Installed apps, a Start menu shortcut.

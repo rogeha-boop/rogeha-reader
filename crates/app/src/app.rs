@@ -719,9 +719,9 @@ impl ReaderApp {
                     .map(|n| n.to_string_lossy().into_owned())
                     .unwrap_or_default();
                 let star = if doc.dirty { "*" } else { "" };
-                format!("{name}{star} - Rogeha Reader")
+                format!("{name}{star} - {}", crate::install::app_name())
             }
-            None => "Rogeha Reader".to_owned(),
+            None => crate::install::app_name().to_owned(),
         };
         ctx.send_viewport_cmd(ViewportCommand::Title(title));
     }

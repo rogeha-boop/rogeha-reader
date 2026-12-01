@@ -29,6 +29,40 @@ pub fn command_line(_args: &[std::ffi::OsString]) -> Option<i32> {
 #[cfg(windows)]
 pub use win::{command_line, make_default};
 
+/// True only for the copy from the Microsoft Store. Every other copy (a build, the test
+/// package) shows the orange icon and "(test)" in its name, so the two are never mixed up.
+pub fn is_store_app() -> bool {
+    #[cfg(windows)]
+    {
+        win::store_package().is_some_and(|family| is_store_family(&family))
+    }
+    #[cfg(not(windows))]
+    {
+        false
+    }
+}
+
+/// The Store package's family name; the test package is "RogehaStudio.RogehaReaderTest_…".
+fn is_store_family(family: &str) -> bool {
+    family.starts_with("RogehaStudio.RogehaReader_")
+}
+
+#[cfg(test)]
+mod store_tests {
+    #[test]
+    fn only_the_store_package_counts_as_the_store_app() {
+        assert!(super::is_store_family("RogehaStudio.RogehaReader_twf69p5ke9xsm"));
+        assert!(!super::is_store_family("RogehaStudio.RogehaReaderTest_twf69p5ke9xsm"));
+        assert!(!super::is_store_family(""));
+    }
+}
+
+/// The name the window shows: the Store app's, or the test copy's.
+pub fn app_name() -> &'static str {
+    static NAME: std::sync::OnceLock<&'static str> = std::sync::OnceLock::new();
+    NAME.get_or_init(|| if is_store_app() { "Rogeha Reader" } else { "Rogeha Reader (test)" })
+}
+
 #[cfg(windows)]
 mod win {
     use std::ffi::OsString;
@@ -232,7 +266,7 @@ mod win {
     /// The package family name when the reader runs from its Microsoft Store package.
     /// Windows registers a packaged program's file types from the package itself, so the
     /// reader must not write its own registry entries then.
-    fn store_package() -> Option<String> {
+    pub fn store_package() -> Option<String> {
         use windows_sys::Win32::Foundation::ERROR_INSUFFICIENT_BUFFER;
         use windows_sys::Win32::Storage::Packaging::Appx::GetCurrentPackageFamilyName;
         let mut len = 0u32;

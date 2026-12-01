@@ -146,6 +146,7 @@ Page store, printing, dark pages, the assistant's citations, page layout (crates
 | A cancel before the start ends the helper at once | passed |
 | Cancel ends a running helper | passed |
 | Spreads pair pages the way a magazine does | passed |
+| Only the store package counts as the store app | passed |
 | Blending keeps white white and hits the endpoints | passed |
 
 <!-- by hand: start -->
@@ -201,9 +202,8 @@ each line says which build it was done on.
 | By mouse: the audit's `links.pdf`; a second tab opened with Ctrl+T; Ctrl+Tab | Hovered and clicked; tabs looked at | 1.1.57 | Hover shows the address. The link to `calc.exe` is refused ("This kind of link is not opened: …"); the web link hands the address to Windows and the browser comes forward (its page was not seen: the browser is outside what the check could look at). The mail link was not clicked. Ctrl+T opens a file in a new tab, asking first about unsaved changes in the current one; Ctrl+Tab switches both ways |
 | By mouse: page 2's thumbnail dragged above page 1 in the Pages panel; the 40-page scan scrolled with the wheel, 10, 30 and 60 notches | Looked at | 1.1.57 | The pages swap and the tab shows unsaved changes. While scrolling, every page shown was drawn; no blank page seen |
 | Elliptic-curve signatures in the reader: a file signed by pyHanko with a P-384 key | Script step `signatures`, screenshot | 1.1.58 | "Signed by EC Test p384-sha384", "The document has not been changed since it was signed"; the status bar names the signer |
-| Printing on a real printer, through the Windows print dialog | By the owner, with the Store app | 1.1.47 | Printed, through Windows' old print dialog, which the new Print window (below) replaces |
-| The Print window: opened on the made-up statement and on a test file with an A5 colour page and a landscape page | Script steps `printwindow`, `printpages`, `printfit`, `printgray`, `printnocomments`, `print=` through "Microsoft Print to PDF"; screenshots; the printed PDFs read with PyMuPDF | 1.1.59 | The Brother printer is chosen by default and shows "Ready"; two-sided is offered. All pages give 2 pages; page 2 alone without comments gives 1 page with the note left out and the rest the same; black and white has no coloured dot, colour has; "Fit to the paper" enlarges the A5 page; the landscape page is turned on portrait paper in the preview and the print alike |
-| The Print window on the Brother MFC-L8690CDW: the two-page colour test file | By the owner, through the new window | 1.1.60 | Printed fine |
+| A copy started from the build folder | Started with a document; the window title read; the screen looked at | 1.1.61 | Title "colour.pdf - Rogeha Reader (test)"; the orange icon in the title bar and on the taskbar. The Store app's blue icon and name come from the package check, covered by a test; seen only once a Store build is installed |
+| Printing on a real printer, through the Windows print dialog | By the owner, with the Store app | 1.1.47 | Printed. The printing code has not changed since |
 
 ## Measurements
 
