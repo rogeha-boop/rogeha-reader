@@ -45,6 +45,41 @@ fn megabytes(bytes: u64) -> String {
     }
 }
 
+/// The names the compressor gives its working copies, next to the file it writes.
+const WORKING_COPIES: [&str; 5] = [".rr-1", ".rr-2", ".rr-3", ".rr-4", ".rr-5"];
+
+/// Take away the compressor's working copies of `output` (each a copy of the document), and
+/// the output itself, after a helper that ended without a result.
+fn remove_working_copies(output: &std::path::Path) {
+    let _ = std::fs::remove_file(output);
+    for tag in WORKING_COPIES {
+        let mut name = output.as_os_str().to_owned();
+        name.push(tag);
+        let _ = std::fs::remove_file(PathBuf::from(name));
+    }
+}
+
+/// At start: working copies a compressor or a save left in these folders when it was ended
+/// midway. Only files older than a day go, so a reader still running is not disturbed.
+pub(super) fn remove_old_working_copies<'a>(folders: impl Iterator<Item = &'a std::path::Path>) {
+    let day = std::time::Duration::from_secs(24 * 3600);
+    let mut seen = std::collections::HashSet::new();
+    for folder in folders {
+        if !seen.insert(folder.to_path_buf()) {
+            continue;
+        }
+        let Ok(entries) = std::fs::read_dir(folder) else { continue };
+        for entry in entries.flatten() {
+            let name = entry.file_name().to_string_lossy().to_lowercase();
+            let ours = WORKING_COPIES.iter().chain([&".rr-saving"]).any(|tag| name.ends_with(&format!(".pdf{tag}")));
+            let old = entry.metadata().and_then(|m| m.modified()).ok().and_then(|t| t.elapsed().ok()).is_some_and(|age| age > day);
+            if ours && old {
+                let _ = std::fs::remove_file(entry.path());
+            }
+        }
+    }
+}
+
 fn run_helper(input: PathBuf, output: PathBuf, preset: Preset) -> Outcome {
     let exe = match std::env::current_exe() {
         Ok(exe) => exe,
@@ -65,11 +100,12 @@ fn run_helper(input: PathBuf, output: PathBuf, preset: Preset) -> Outcome {
     };
     let line = String::from_utf8_lossy(&result.stdout);
     let Some(v) = line.lines().last().and_then(|l| serde_json::from_str::<serde_json::Value>(l).ok()) else {
-        // The helper stopped without an answer: MuPDF gave up on the file.
-        let _ = std::fs::remove_file(&output);
+        // The helper stopped without an answer: MuPDF gave up on the file, or it was ended.
+        remove_working_copies(&output);
         return Outcome::Failed("This file could not be compressed (it may be damaged).".into());
     };
     if v["ok"].as_bool() != Some(true) {
+        remove_working_copies(&output);
         return Outcome::Failed(v["error"].as_str().unwrap_or("Compression failed").to_owned());
     }
     Outcome::Done {

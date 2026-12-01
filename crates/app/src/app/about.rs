@@ -136,7 +136,8 @@ impl ReaderApp {
                 ui.label(
                     RichText::new(
                         "Free software under the GNU Affero General Public License, version 3 or later. \
-                         Built on MuPDF by Artifex Software and on egui. Set in IBM Plex.",
+                         Built on MuPDF by Artifex Software (AGPL), on egui, and on Tesseract for text \
+                         recognition (Apache License 2.0). Set in IBM Plex.",
                     )
                     .small()
                     .color(t.ink_muted),

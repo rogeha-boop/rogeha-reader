@@ -21,7 +21,7 @@
 
 use std::path::{Path, PathBuf};
 
-use mupdf::pdf::{PdfObject, PdfWriteOptions};
+use mupdf::pdf::{PdfDocument, PdfObject, PdfWriteOptions};
 use rsa::pkcs8::{DecodePrivateKey, DecodePublicKey, EncodePrivateKey, EncodePublicKey};
 use rsa::sha2::{Digest, Sha256, Sha384, Sha512};
 use rsa::{Generate, PrivateKey, PublicKey};
@@ -582,6 +582,10 @@ pub struct SignatureInfo {
     pub self_signed: bool,
     /// The certificate was within its validity period at the signing time.
     pub certificate_valid_at_signing: bool,
+    /// What was added to the file after this signature, in words ("pages", "the content of
+    /// page 2", "comments", "form entries", "a further signature"). Empty when it covers the
+    /// whole file, or when what changed could not be told.
+    pub added_after: Vec<String>,
 }
 
 /// Check one CMS signature against the digest of the signed bytes.
@@ -742,6 +746,104 @@ impl Engine {
     }
 }
 
+/// What a page shows and carries, to compare two versions of a file.
+struct PageParts {
+    content: Vec<u8>,
+    /// Annotation subtypes, without form fields and links.
+    comments: Vec<Vec<u8>>,
+}
+
+fn page_parts(doc: &PdfDocument) -> Vec<PageParts> {
+    let count = doc.page_count().unwrap_or(0);
+    (0..count)
+        .map(|i| {
+            let page = doc.find_page(i).ok();
+            let mut content = Vec::new();
+            if let Some(c) = page.as_ref().and_then(|p| p.get_dict("Contents").ok().flatten()) {
+                let streams: Vec<PdfObject> = if c.is_array().unwrap_or(false) {
+                    (0..c.len().unwrap_or(0) as i32).filter_map(|k| c.get_array(k).ok().flatten()).collect()
+                } else {
+                    vec![c]
+                };
+                for st in streams {
+                    content.extend(st.read_stream().unwrap_or_default());
+                }
+            }
+            let mut comments = Vec::new();
+            if let Some(list) = page.as_ref().and_then(|p| p.get_dict("Annots").ok().flatten()) {
+                for k in 0..list.len().unwrap_or(0) as i32 {
+                    let subtype = list.get_array(k).ok().flatten().and_then(|a| a.get_dict("Subtype").ok().flatten()).and_then(|s| s.as_name().ok());
+                    if let Some(subtype) = subtype.filter(|s| s.as_slice() != b"Widget" && s.as_slice() != b"Link" && s.as_slice() != b"Popup") {
+                        comments.push(subtype);
+                    }
+                }
+            }
+            PageParts { content, comments }
+        })
+        .collect()
+}
+
+/// The form's field values by name, and how many signed signature fields there are.
+fn form_values(doc: &PdfDocument) -> (Vec<(String, Vec<u8>)>, usize) {
+    let mut values = Vec::new();
+    let mut signatures = 0;
+    fn walk(list: &PdfObject, depth: usize, values: &mut Vec<(String, Vec<u8>)>, signatures: &mut usize) {
+        if depth > 16 {
+            return;
+        }
+        for i in 0..list.len().unwrap_or(0) as i32 {
+            let Ok(Some(field)) = list.get_array(i) else { continue };
+            if let Ok(Some(kids)) = field.get_dict("Kids") {
+                walk(&kids, depth + 1, values, signatures);
+            }
+            let is_signature = matches!(field.get_dict_inheritable("FT"), Ok(Some(t)) if t.as_name().is_ok_and(|n| n == b"Sig"));
+            let value = field.get_dict("V").ok().flatten();
+            if is_signature {
+                *signatures += value.is_some() as usize;
+            } else if let Some(v) = value {
+                let name = field.get_dict("T").ok().flatten().and_then(|t| t.as_bytes().ok()).unwrap_or_default();
+                let bytes = v.as_bytes().or_else(|_| v.as_name()).unwrap_or_default();
+                values.push((String::from_utf8_lossy(&name).into_owned(), bytes));
+            }
+        }
+    }
+    if let Ok(Some(list)) = doc.catalog().and_then(|c| c.get_dict("AcroForm")).map(|f| f.and_then(|f| f.get_dict("Fields").ok().flatten())) {
+        walk(&list, 0, &mut values, &mut signatures);
+    }
+    values.sort();
+    (values, signatures)
+}
+
+/// What was added after a signature: the file as it was signed (`signed`, the bytes up to the
+/// end of the signed range) compared with the whole file.
+fn added_after(signed: &[u8], whole: &[u8]) -> Vec<String> {
+    let (Ok(before), Ok(after)) = (PdfDocument::from_bytes(signed), PdfDocument::from_bytes(whole)) else { return Vec::new() };
+    let (old, new) = (page_parts(&before), page_parts(&after));
+    let mut added = Vec::new();
+    if new.len() > old.len() {
+        added.push(if new.len() - old.len() == 1 { "a page".to_owned() } else { format!("{} pages", new.len() - old.len()) });
+    } else if new.len() < old.len() {
+        added.push("the removal of pages".to_owned());
+    }
+    let changed: Vec<String> = old.iter().zip(&new).enumerate().filter(|(_, (a, b))| a.content != b.content).map(|(i, _)| (i + 1).to_string()).collect();
+    match changed.len() {
+        0 => {}
+        1 => added.push(format!("changes to what page {} shows", changed[0])),
+        _ => added.push(format!("changes to what pages {} show", changed.join(", "))),
+    }
+    if old.iter().zip(&new).any(|(a, b)| a.comments != b.comments) || new.iter().skip(old.len()).any(|p| !p.comments.is_empty()) {
+        added.push("comments or markup".to_owned());
+    }
+    let ((old_values, old_sigs), (new_values, new_sigs)) = (form_values(&before), form_values(&after));
+    if old_values != new_values {
+        added.push("form entries".to_owned());
+    }
+    if new_sigs > old_sigs {
+        added.push("a further signature".to_owned());
+    }
+    added
+}
+
 /// Walk the form's field tree for signature fields that have a value.
 fn collect_signature_fields(list: &PdfObject, depth: usize, out: &mut Vec<(String, PdfObject)>) {
     if depth > 16 {
@@ -774,6 +876,7 @@ fn describe_signature(field: String, value: &PdfObject, file: &[u8]) -> Signatur
         covers_whole_file: false,
         self_signed: false,
         certificate_valid_at_signing: false,
+        added_after: Vec::new(),
     };
 
     let sub_filter = value.get_dict("SubFilter").ok().flatten().and_then(|s| s.as_name().ok()).unwrap_or_default();
@@ -805,6 +908,9 @@ fn describe_signature(field: String, value: &PdfObject, file: &[u8]) -> Signatur
         return info;
     }
     info.covers_whole_file = b0 + b1 == file.len();
+    if !info.covers_whole_file {
+        info.added_after = added_after(&file[..b0 + b1], file);
+    }
     match check_cms(&cms, &[&file[a0..a0 + a1], &file[b0..b0 + b1]]) {
         Ok(checked) => {
             info.signer = checked.signer;
@@ -843,3 +949,4 @@ mod tests {
         assert_eq!(format_time(t), "2026-11-14 09:30 UTC");
     }
 }
+

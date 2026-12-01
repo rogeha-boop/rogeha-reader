@@ -18,5 +18,6 @@ fn main() {
             s.certificate_valid_at_signing,
             s.signed_at.map(rogeha_core::format_time).unwrap_or_default()
         );
+        println!("  added after: {:?}", s.added_after);
     }
 }

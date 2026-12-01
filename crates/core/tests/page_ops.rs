@@ -690,10 +690,13 @@ fn digital_signatures_sign_and_verify() {
     let sigs = engine.signatures();
     assert_eq!(sigs[0].status, SignatureStatus::Intact);
     assert!(!sigs[0].covers_whole_file);
+    assert_eq!(sigs[0].added_after, vec!["comments or markup".to_owned()], "says what was added");
 
     engine.sign_document(None, &identity, &SignOptions::default()).unwrap();
     let sigs = engine.signatures();
     assert_eq!(sigs.len(), 2);
+    let first = sigs.iter().find(|s| !s.covers_whole_file).unwrap();
+    assert!(first.added_after.iter().any(|a| a == "a further signature"), "{:?}", first.added_after);
     assert!(sigs.iter().all(|s| s.status == SignatureStatus::Intact), "{sigs:?}");
     assert_eq!(sigs.iter().filter(|s| s.covers_whole_file).count(), 1);
     assert_eq!(engine.all_annotations().len(), 1, "the comment is still there");

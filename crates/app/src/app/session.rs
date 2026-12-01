@@ -106,15 +106,28 @@ impl Session {
     }
 
     /// Passwords are never written here.
+    ///
+    /// Another reader may be running on the same data folder: the file is read again first and
+    /// the recent files it lists that this one does not know are kept, after this one's own.
     fn store(&self) {
+        let mut recent = self.recent.clone();
+        let on_disk = std::fs::read_to_string(state_file()).ok().and_then(|t| serde_json::from_str::<Value>(&t).ok());
+        if let Some(list) = on_disk.as_ref().and_then(|v| v.get("recent")).and_then(Value::as_array) {
+            for place in list.iter().filter_map(Place::from_json) {
+                if !recent.iter().any(|r| r.path == place.path) {
+                    recent.push(place);
+                }
+            }
+        }
+        recent.truncate(MAX_RECENT);
         let v = json!({
             "dark_pages": self.dark_pages,
             "translate_to": self.translate_to,
-            "recent": self.recent.iter().map(Place::to_json).collect::<Vec<_>>(),
+            "recent": recent.iter().map(Place::to_json).collect::<Vec<_>>(),
         });
         let dir = app_data_dir();
         if std::fs::create_dir_all(&dir).is_ok() {
-            let _ = std::fs::write(state_file(), serde_json::to_string_pretty(&v).unwrap_or_default());
+            let _ = super::write_file_safely(&state_file(), serde_json::to_string_pretty(&v).unwrap_or_default().as_bytes());
         }
     }
 
@@ -243,12 +256,13 @@ impl ReaderApp {
         }
         if self.is_dirty() {
             match ask_save_changes() {
+                rfd::MessageDialogResult::Yes if !self.signed_save_ok() => return,
                 rfd::MessageDialogResult::Yes => {
                     self.after_save = AfterSave::CloseDoc;
                     self.worker.send(Request::Save { target: None });
                     return;
                 }
-                rfd::MessageDialogResult::No => {}
+                rfd::MessageDialogResult::No => self.recovery_forget(),
                 _ => return,
             }
         }

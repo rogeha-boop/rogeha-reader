@@ -24,7 +24,9 @@ mod navigate;
 mod ocr;
 mod pages_panel;
 mod pagestore;
+mod log;
 mod print;
+mod recovery;
 mod redact;
 mod session;
 mod sign;
@@ -171,6 +173,7 @@ pub struct ReaderApp {
     comments: comments::Comments,
     compress: compress::CompressUi,
     redact: redact::RedactUi,
+    recovery: recovery::Recovery,
     about: about::About,
     ocr: ocr::OcrUi,
     sign: sign::SignUi,
@@ -255,13 +258,19 @@ impl ReaderApp {
             comments: comments::Comments::default(),
             compress: compress::CompressUi::default(),
             redact: redact::RedactUi::default(),
+            recovery: recovery::Recovery::default(),
             about: about::About::default(),
             ocr: ocr::OcrUi::default(),
             sign: sign::SignUi::default(),
             digital: dsign::DigitalUi::default(),
             forms: forms::FormsUi::default(),
             pages: pages_panel::PagesUi::default(),
-            session: session::Session::load(),
+            session: {
+                log::line(&format!("Started {}", about::version_text()));
+                let session = session::Session::load();
+                compress::remove_old_working_copies(session.recent.iter().filter_map(|p| p.path.parent()));
+                session
+            },
             nav: navigate::Nav::default(),
             print_busy: false,
             assistant: assistant::AssistantUi::default(),
@@ -298,7 +307,9 @@ impl ReaderApp {
     }
 
     fn error(&mut self, text: impl Into<String>) {
-        self.message = Some((text.into(), Instant::now(), true));
+        let text = text.into();
+        log::line(&format!("Error: {text}"));
+        self.message = Some((text, Instant::now(), true));
     }
 
     fn open_path(&mut self, path: PathBuf) {
@@ -315,12 +326,13 @@ impl ReaderApp {
         }
         if self.is_dirty() {
             match ask_save_changes() {
+                rfd::MessageDialogResult::Yes if !self.signed_save_ok() => return false,
                 rfd::MessageDialogResult::Yes => {
                     self.after_save = AfterSave::Open(path);
                     self.worker.send(Request::Save { target: None });
                     return true;
                 }
-                rfd::MessageDialogResult::No => {}
+                rfd::MessageDialogResult::No => self.recovery_forget(),
                 _ => return false,
             }
         }
@@ -345,7 +357,7 @@ impl ReaderApp {
 
     fn save(&mut self) {
         self.commit_field_text();
-        if self.is_dirty() {
+        if self.is_dirty() && self.signed_save_ok() {
             self.worker.send(Request::Save { target: None });
         }
     }
@@ -361,6 +373,9 @@ impl ReaderApp {
         }
         if let Some(name) = doc.path.file_name() {
             dialog = dialog.set_file_name(name.to_string_lossy());
+        }
+        if !self.signed_save_ok() {
+            return;
         }
         if let Some(path) = dialog.save_file() {
             self.session.save_as_target = Some(path.clone());
@@ -578,6 +593,8 @@ impl ReaderApp {
                     self.error(format!("Page {}: {message}", key.page + 1));
                 }
                 Event::Saved(path) => {
+                    self.recovery_forget();
+                    recovery::forget(&path);
                     self.info(format!("Saved {}", path.display()));
                     match std::mem::replace(&mut self.after_save, AfterSave::Nothing) {
                         AfterSave::Nothing => {}
@@ -745,11 +762,13 @@ impl ReaderApp {
         if ctx.input(|i| i.viewport().close_requested()) && self.is_dirty() && !self.allow_close {
             ctx.send_viewport_cmd(ViewportCommand::CancelClose);
             match ask_save_changes() {
+                rfd::MessageDialogResult::Yes if !self.signed_save_ok() => {}
                 rfd::MessageDialogResult::Yes => {
                     self.after_save = AfterSave::CloseApp;
                     self.worker.send(Request::Save { target: None });
                 }
                 rfd::MessageDialogResult::No => {
+                    self.recovery_forget();
                     self.allow_close = true;
                     ctx.send_viewport_cmd(ViewportCommand::Close);
                 }
@@ -1767,6 +1786,7 @@ impl ReaderApp {
     pub fn ui(&mut self, ui: &mut egui::Ui) {
         let ctx = ui.ctx().clone();
         self.drain_events(&ctx);
+        self.recovery_tick(&ctx);
         self.handle_input(&ctx);
 
         // Full screen: only the document. F11 or Esc brings everything back.
@@ -1900,6 +1920,18 @@ fn app_data_dir() -> PathBuf {
     std::env::var_os("ROGEHA_DATA_DIR")
         .map(PathBuf::from)
         .unwrap_or_else(|| base.unwrap_or_else(std::env::temp_dir).join("Rogeha Reader"))
+}
+
+/// Write a file so that it is either the old one or the new one, never half written: the
+/// bytes go to a file of their own next to it, which then takes its place.
+fn write_file_safely(path: &std::path::Path, bytes: &[u8]) -> std::io::Result<()> {
+    let mut temporary = path.as_os_str().to_owned();
+    temporary.push(format!(".{}.tmp", std::process::id()));
+    let temporary = PathBuf::from(temporary);
+    std::fs::write(&temporary, bytes)?;
+    std::fs::rename(&temporary, path).inspect_err(|_| {
+        let _ = std::fs::remove_file(&temporary);
+    })
 }
 
 #[cfg(test)]
