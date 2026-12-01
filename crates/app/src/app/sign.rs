@@ -401,7 +401,10 @@ impl ReaderApp {
                             Stroke::new(1.0, Color32::from_gray(200)),
                         );
                         if resp.drag_started() {
-                            self.sign.strokes.push(Vec::new());
+                            // Begin the line where the pen went down, not where the drag was noticed.
+                            let start = resp.ctx.input(|i| i.pointer.press_origin());
+                            let first = start.map(|pos| (pos - pad.min).to_pos2().clamp(Pos2::ZERO, PAD_SIZE.to_pos2()));
+                            self.sign.strokes.push(first.into_iter().collect());
                         }
                         if resp.dragged() {
                             if let (Some(pos), Some(stroke)) = (resp.interact_pointer_pos(), self.sign.strokes.last_mut()) {
@@ -569,7 +572,7 @@ impl ReaderApp {
             };
 
             if response.drag_started() {
-                if let Some(pos) = response.interact_pointer_pos() {
+                if let Some(pos) = response.ctx.input(|i| i.pointer.press_origin()).or(response.interact_pointer_pos()) {
                     let p = to_page(pos);
                     placing.drag = match here {
                         Some(r) if handle_rect(r, scale).contains(p) => Some(Drag::Resize),

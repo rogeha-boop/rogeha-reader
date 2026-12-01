@@ -6,7 +6,7 @@ and checks by hand is kept by people: change it when such a check is done or a k
 
 | | |
 | --- | --- |
-| Version tested | 1.1.55 (commit `b037317`, plus changes not yet committed) |
+| Version tested | 1.1.56 (commit `a71652c`, plus changes not yet committed) |
 | Date | 1 December 2026 |
 | Command | `cargo test --release` |
 | Result | **All 63 automated tests passed** |
@@ -175,6 +175,9 @@ each line says which build it was done on.
 | Memory at the highest zoom (800 %): the audit's 221 MB scanned file, pages 1 to 8, in a 3800 x 2000 window drawn as on a 200 % screen | Peak working set of the process | 1.1.54 | 218 MB at 800 %, 217 MB at Fit page; a small scan 133 MB |
 | Two readers remembering signatures at the same moment | The test `saved_signatures_survive_a_restart` now races two writers, 20 rounds | 1.1.54 | Before the lock file, the test failed in the first round; with it, all six signatures are kept every round |
 | Cancel: compressing the 221 MB scanned file, and recognising text in a made-up 30-page scan without text, each cancelled after 2 or 3 seconds | Script steps `compress` / `ocr`, then `cancel=2` / `cancel=3`; the helper process watched; the folder listed; the window looked at | 1.1.55 | Both helpers were running and were ended; no copy and no working copies left; the window says "Cancelled. No copy was written; the original is unchanged." Without `cancel`, both still finish (31 words recognised on `scan.pdf`) |
+| By mouse (desktop control): the assistant's panel, with the audit's stand-in asking for a note and a saved signature | Allow, then Allow for the signature; then the same question again with Don't allow twice; the page looked at | 1.1.56 | Allow adds the note and places "Test Signer" at the bottom right; the signature question has no "Allow all". Don't allow leaves the page as it was and the panel says "You did not allow it…" for each |
+| By mouse: Black out on the audit's made-up statement, two boxes dragged, one clicked away and dragged again, "Black out and save as…" through the Windows save dialog | The copy's text read with PyMuPDF | 1.1.56 | Before the fix, a quick drag started the box about 40 points to the right of where the button went down (egui notices a drag only once the pointer has moved); now it starts there. Clicking a box removes it. The dialog offers "statement (redacted)" in the document's folder; in the copy the boxed IBAN line and address are gone, the unboxed header stays |
+| By mouse: the "Save changes to a signed document?" question | Not finished: another program kept taking the keyboard, so the rotation and Ctrl+S did not reach the reader; the signed copy stayed unchanged | 1.1.56 | Still to do |
 
 ## Measurements
 
@@ -198,10 +201,9 @@ Things no test covers and nobody has tried by hand. Each is a risk until someone
 - Working with the mouse: selecting text, clicking links, dragging thumbnails, drawing a signature. A web or mail link
   is handed to Windows at once, without a question; only its address shows on hover (read in the code, not clicked).
 - Ctrl+Tab between tabs.
-- The Black out window with the mouse (dragging boxes, clicking one away), and on a real bank statement (a made-up scan
-  with recognised text was checked by script).
-- The assistant's question panel clicked with the mouse (only pressed by script), and placing a saved signature through
-  the assistant (no saved signature in the test data folder).
+- Black out on a real bank statement (the audit's made-up one and a made-up scan were checked).
+- Selecting text and drawing a signature since they start where the button went down (the same change as for Black out
+  boxes, which was checked by mouse).
 - A screen reader (Narrator, NVDA) reading the window and pressing buttons; only UI Automation's list was checked.
 - The "Save changes to a signed document?" question on screen (it is skipped in scripted runs).
 - Which key the assistant sends after a change of address was read in the code, not run: the saved Windows
