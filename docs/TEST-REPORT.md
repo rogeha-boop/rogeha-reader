@@ -6,10 +6,10 @@ and checks by hand is kept by people: change it when such a check is done or a k
 
 | | |
 | --- | --- |
-| Version tested | 1.1.60 (commit `e713d63`, plus changes not yet committed) |
+| Version tested | 1.1.60 (commit `4ca78e7`) |
 | Date | 1 December 2026 |
 | Command | `cargo test --release` |
-| Result | **All 69 automated tests passed** |
+| Result | **All 73 automated tests passed** |
 
 The version above is the build the tests ran on. Committing this report adds one to the build number.
 
@@ -19,12 +19,12 @@ The version above is the build the tests ran on. Committing this report adds one
 | --- | --- | --- | --- |
 | Assistant | 3 | 3 | 0 |
 | Engine, small parts | 8 | 8 | 0 |
-| tests\damaged.rs (target\release\deps\damaged-4b5a340bb11c69ad.exe) | 1 | 1 | 0 |
-| tests\ec_signatures.rs (target\release\deps\ec_signatures-00a443df32c328d0.exe) | 4 | 4 | 0 |
-| tests\failed_save.rs (target\release\deps\failed_save-d031f7d23b683fad.exe) | 1 | 1 | 0 |
-| Engine, on real documents | 28 | 28 | 0 |
-| Reader | 24 | 24 | 0 |
-| **All** | **69** | **69** | **0** |
+| tests\damaged.rs (target\release\deps\damaged-1369faaeb5b8ce19.exe) | 1 | 1 | 0 |
+| tests\ec_signatures.rs (target\release\deps\ec_signatures-06cda00ca2ad0ef9.exe) | 4 | 4 | 0 |
+| tests\failed_save.rs (target\release\deps\failed_save-e3975971296d120c.exe) | 1 | 1 | 0 |
+| Engine, on real documents | 29 | 29 | 0 |
+| Reader | 27 | 27 | 0 |
+| **All** | **73** | **73** | **0** |
 
 ### Assistant
 
@@ -51,7 +51,7 @@ Dates, signature encoding, font names (crates/core, unit tests).
 | The closest installed face is tried first | passed |
 | The standard fonts stay built in | passed |
 
-### tests\damaged.rs (target\release\deps\damaged-4b5a340bb11c69ad.exe)
+### tests\damaged.rs (target\release\deps\damaged-1369faaeb5b8ce19.exe)
 
 .
 
@@ -59,7 +59,7 @@ Dates, signature encoding, font names (crates/core, unit tests).
 | --- | --- |
 | An outline entry without a title is read not fatal | passed |
 
-### tests\ec_signatures.rs (target\release\deps\ec_signatures-00a443df32c328d0.exe)
+### tests\ec_signatures.rs (target\release\deps\ec_signatures-06cda00ca2ad0ef9.exe)
 
 .
 
@@ -70,7 +70,7 @@ Dates, signature encoding, font names (crates/core, unit tests).
 | Elliptic curve signatures are checked | passed |
 | Other curves are named as not checkable with their signer | passed |
 
-### tests\failed_save.rs (target\release\deps\failed_save-d031f7d23b683fad.exe)
+### tests\failed_save.rs (target\release\deps\failed_save-e3975971296d120c.exe)
 
 .
 
@@ -104,6 +104,7 @@ Opens, edits, saves and reopens PDFs made for the test (crates/core/tests/page_o
 | Opens and renders | passed |
 | Outline and links lead to pages | passed |
 | Picture signatures keep their transparency | passed |
+| Printing can leave out comments but keeps the page | passed |
 | Reading pages and highlighting by text | passed |
 | Redaction takes the content out instead of covering it | passed |
 | Rotation is saved into the file | passed |
@@ -125,9 +126,13 @@ Page store, printing, dark pages, the assistant's citations, page layout (crates
 | A dot is read as red green blue | passed |
 | Packing and unpacking gives the same page back | passed |
 | A quarter turn moves the top left corner to the top right | passed |
+| Black and white keeps lightness | passed |
 | Blank paper is not sent | passed |
 | Colour and photos get more bits | passed |
+| Copies made by the reader come in the chosen order | passed |
 | Only the part with ink is sent | passed |
+| Page lists are read as people write them | passed |
+| Pages are placed on the paper as chosen | passed |
 | Rows are packed and padded to four bytes | passed |
 | Stretches closer than the gap count as one | passed |
 | White rows and wide white gaps cut the page | passed |

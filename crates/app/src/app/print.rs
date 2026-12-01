@@ -9,55 +9,103 @@
 //! without colour is sent as grey, with 16 grey levels where it is text or line art (half a
 //! byte per dot) and 256 where it is a photo; only coloured pieces take three bytes per dot.
 
-use rogeha_core::Request;
+pub(super) fn document_name(doc: &rogeha_core::DocInfo) -> String {
+    doc.path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| "Document".into())
+}
 
-use super::ReaderApp;
+/// How a page is sized on the paper.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Fit {
+    /// Real size, made smaller only when it does not fit (the default).
+    Shrink,
+    /// As large as the paper allows, smaller or larger.
+    Fill,
+    /// Real size always; what does not fit is cut off.
+    Actual,
+}
 
-impl ReaderApp {
-    pub(super) fn print(&mut self) {
-        let Some(doc) = &self.doc else { return };
-        if self.print_busy {
-            self.info("Still printing the previous job");
-            return;
-        }
-        let (name, count) = (document_name(doc), doc.page_sizes.len());
-        #[cfg(windows)]
-        if let Some(job) = win::ask(count) {
-            self.print_busy = true;
-            self.info("Printing…");
-            self.worker.send(Request::WithEngine(Box::new(move |engine| {
-                win::run(engine, job.hdc, job.from, job.to, &name, None)
-            })));
-        }
-        #[cfg(not(windows))]
-        {
-            let _ = (name, count, Request::Close);
-            self.error("Printing is not available on this system yet");
+/// What the Print window asks for, besides the printer's own settings.
+#[derive(Debug, Clone)]
+pub(super) struct Options {
+    /// The pages to print, 0-based, in the order they go to the printer.
+    pub pages: Vec<usize>,
+    pub fit: Fit,
+    pub comments: bool,
+    pub gray: bool,
+}
+
+/// Where a page of `page_pt` points lands in a printable area of `area` printer dots, at
+/// `dpi`: whether it is turned a quarter, and its box (x, y, width, height) in dots, which can
+/// reach past the area when it is printed at real size.
+pub(super) fn placement(page_pt: (f32, f32), area: (i32, i32), dpi: f32, fit: Fit) -> (bool, (i32, i32, i32, i32)) {
+    let (w_pt, h_pt) = page_pt;
+    let (area_w, area_h) = area;
+    // Turn a landscape page on portrait paper (and the other way round).
+    let turn = (w_pt > h_pt) != (area_w > area_h);
+    let (sheet_w, sheet_h) = if turn { (h_pt, w_pt) } else { (w_pt, h_pt) };
+    let fits = (area_w as f32 / sheet_w).min(area_h as f32 / sheet_h);
+    let real = dpi / 72.0;
+    let k = match fit {
+        Fit::Shrink => fits.min(real),
+        Fit::Fill => fits,
+        Fit::Actual => real,
+    };
+    let (w, h) = ((sheet_w * k).round() as i32, (sheet_h * k).round() as i32);
+    (turn, ((area_w - w) / 2, (area_h - h) / 2, w, h))
+}
+
+/// Read a list of pages such as `1-3, 7, 10-` (an open end runs to the last page) for a
+/// document of `count` pages. Returns 0-based pages in the order given.
+pub(super) fn parse_pages(text: &str, count: usize) -> Result<Vec<usize>, String> {
+    let mut pages = Vec::new();
+    for part in text.split([',', ';']).map(str::trim).filter(|p| !p.is_empty()) {
+        let number = |s: &str, default: usize| -> Result<usize, String> {
+            let s = s.trim();
+            if s.is_empty() {
+                return Ok(default);
+            }
+            match s.parse::<usize>() {
+                Ok(n) if (1..=count).contains(&n) => Ok(n),
+                Ok(n) => Err(format!("There is no page {n}; this document has {count}")),
+                Err(_) => Err(format!("\u{201c}{s}\u{201d} is not a page number")),
+            }
+        };
+        let (from, to) = match part.split_once(['-', '\u{2013}']) {
+            Some((a, b)) => (number(a, 1)?, number(b, count)?),
+            None => {
+                let n = number(part, 1)?;
+                (n, n)
+            }
+        };
+        if from <= to {
+            pages.extend(from - 1..to);
+        } else {
+            pages.extend((to - 1..from).rev());
         }
     }
+    if pages.is_empty() {
+        return Err("Enter the pages to print, for example 1-3, 7".into());
+    }
+    Ok(pages)
+}
 
-    /// Scripted check: print everything to a file through "Microsoft Print to PDF".
-    pub(super) fn dev_print(&mut self, output: &str) {
-        let Some(doc) = &self.doc else { return };
-        let (name, count) = (document_name(doc), doc.page_sizes.len());
-        #[cfg(windows)]
-        match win::open_printer("Microsoft Print to PDF") {
-            Some(hdc) => {
-                self.print_busy = true;
-                let output = std::path::PathBuf::from(output);
-                self.worker.send(Request::WithEngine(Box::new(move |engine| {
-                    win::run(engine, hdc, 0, count.saturating_sub(1), &name, Some(&output))
-                })));
-            }
-            None => self.error("Printer not found"),
-        }
-        #[cfg(not(windows))]
-        let _ = (name, count, output);
+/// The pages in the order they are sent when the reader makes the copies itself.
+pub(super) fn with_copies(pages: &[usize], copies: usize, collate: bool) -> Vec<usize> {
+    let copies = copies.max(1);
+    if collate {
+        (0..copies).flat_map(|_| pages.iter().copied()).collect()
+    } else {
+        pages.iter().flat_map(|p| std::iter::repeat_n(*p, copies)).collect()
     }
 }
 
-fn document_name(doc: &rogeha_core::DocInfo) -> String {
-    doc.path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| "Document".into())
+/// The picture in shades of grey, for printing in black and white.
+pub(super) fn to_gray(image: &mut rogeha_core::PageImage) {
+    for pixel in &mut image.pixels {
+        let (r, g, b) = ((*pixel >> 16) & 0xff, (*pixel >> 8) & 0xff, *pixel & 0xff);
+        let y = (r * 299 + g * 587 + b * 114 + 500) / 1000;
+        *pixel = y << 16 | y << 8 | y;
+    }
 }
 
 /// How many bits a piece of the page picture needs per pixel.
@@ -239,28 +287,27 @@ fn quarter_turn(image: &rogeha_core::PageImage) -> rogeha_core::PageImage {
 }
 
 #[cfg(windows)]
-mod win {
+pub(super) mod win {
     use std::path::Path;
 
     use rogeha_core::Engine;
-    use windows_sys::Win32::Foundation::GlobalFree;
+    use windows_sys::Win32::Foundation::HANDLE;
     use windows_sys::Win32::Graphics::Gdi::{
-        BITMAPINFO, BITMAPINFOHEADER, COLORONCOLOR, CreateDCW, DIB_RGB_COLORS, DeleteDC, GetDeviceCaps, HDC, HORZRES,
-        LOGPIXELSX, RGBQUAD, SRCCOPY, SetStretchBltMode, StretchDIBits, VERTRES,
+        BITMAPINFO, BITMAPINFOHEADER, COLORONCOLOR, CreateDCW, CreateICW, DEVMODEW, DIB_RGB_COLORS, DM_COLLATE, DM_COLOR,
+        DM_COPIES, DM_DUPLEX, DM_IN_BUFFER, DM_IN_PROMPT, DM_OUT_BUFFER, DMCOLLATE_FALSE, DMCOLLATE_TRUE, DMCOLOR_COLOR,
+        DMCOLOR_MONOCHROME, DMDUP_HORIZONTAL, DMDUP_SIMPLEX, DMDUP_VERTICAL, DeleteDC, GetDeviceCaps, HDC, HORZRES,
+        LOGPIXELSX, PHYSICALHEIGHT, PHYSICALOFFSETX, PHYSICALOFFSETY, PHYSICALWIDTH, RGBQUAD, SRCCOPY, SetStretchBltMode,
+        StretchDIBits, VERTRES,
     };
-    use windows_sys::Win32::Storage::Xps::{AbortDoc, DOCINFOW, EndDoc, EndPage, StartDocW, StartPage};
-    use windows_sys::Win32::UI::Controls::Dialogs::{
-        PD_NOSELECTION, PD_PAGENUMS, PD_RETURNDC, PD_USEDEVMODECOPIESANDCOLLATE, PRINTDLGW, PrintDlgW,
+    use windows_sys::Win32::Graphics::Printing::{
+        ClosePrinter, DocumentPropertiesW, EnumPrintersW, GetDefaultPrinterW, GetPrinterW, OpenPrinterW,
+        PRINTER_ATTRIBUTE_WORK_OFFLINE, PRINTER_ENUM_CONNECTIONS, PRINTER_ENUM_LOCAL, PRINTER_INFO_2W, PRINTER_INFO_4W,
+        PRINTER_STATUS_OFFLINE,
     };
-
-    /// A printer chosen in the print dialog. The device context is a plain number here so it
-    /// can be handed to the document thread, which does the printing and then frees it.
-    pub struct Job {
-        pub hdc: usize,
-        /// First and last page to print, 0-based.
-        pub from: usize,
-        pub to: usize,
-    }
+    use windows_sys::Win32::Storage::Xps::{
+        AbortDoc, DC_COLORDEVICE, DC_COPIES, DC_DUPLEX, DOCINFOW, DeviceCapabilitiesW, EndDoc, EndPage, StartDocW, StartPage,
+    };
+    use windows_sys::Win32::UI::Input::KeyboardAndMouse::GetActiveWindow;
 
     /// A bitmap header followed by the greys that grey pixels point into (16 or 256 of them).
     #[repr(C)]
@@ -286,58 +333,230 @@ mod win {
         text.encode_utf16().chain(std::iter::once(0)).collect()
     }
 
-    /// Show the system print dialog. `None` when the user cancels.
-    pub fn ask(page_count: usize) -> Option<Job> {
-        if page_count == 0 {
-            return None;
+    /// A NUL-terminated wide string from Windows, as text.
+    ///
+    /// # Safety
+    /// `p` is null or points to a NUL-terminated UTF-16 string.
+    unsafe fn read_wide(p: *const u16) -> String {
+        if p.is_null() {
+            return String::new();
         }
-        let last = page_count.min(u16::MAX as usize) as u16;
-        // SAFETY: the structure is zeroed, sized, and only read back after the call.
+        // SAFETY: the caller promises a NUL-terminated string.
         unsafe {
-            let mut dialog: PRINTDLGW = std::mem::zeroed();
-            dialog.lStructSize = std::mem::size_of::<PRINTDLGW>() as u32;
-            dialog.Flags = PD_RETURNDC | PD_NOSELECTION | PD_USEDEVMODECOPIESANDCOLLATE;
-            dialog.nFromPage = 1;
-            dialog.nToPage = last;
-            dialog.nMinPage = 1;
-            dialog.nMaxPage = last;
-            dialog.nCopies = 1;
-            if PrintDlgW(&mut dialog) == 0 {
-                return None;
-            }
-            if !dialog.hDevMode.is_null() {
-                GlobalFree(dialog.hDevMode);
-            }
-            if !dialog.hDevNames.is_null() {
-                GlobalFree(dialog.hDevNames);
-            }
-            if dialog.hDC.is_null() {
-                return None;
-            }
-            let (from, to) = if dialog.Flags & PD_PAGENUMS != 0 {
-                let from = (dialog.nFromPage.max(1) - 1) as usize;
-                let to = (dialog.nToPage.max(1) - 1) as usize;
-                (from.min(to), from.max(to).min(page_count - 1))
-            } else {
-                (0, page_count - 1)
-            };
-            Some(Job { hdc: dialog.hDC as usize, from, to })
+            let len = (0..).take_while(|&i| *p.add(i) != 0).count();
+            String::from_utf16_lossy(std::slice::from_raw_parts(p, len))
         }
     }
 
-    /// Open a printer by name, with its default settings and no dialog.
-    pub fn open_printer(name: &str) -> Option<usize> {
-        let name = wide(name);
-        // SAFETY: `name` is a NUL-terminated wide string that outlives the call.
-        let hdc = unsafe { CreateDCW(std::ptr::null(), name.as_ptr(), std::ptr::null(), std::ptr::null()) };
-        (!hdc.is_null()).then_some(hdc as usize)
+    /// The printers this computer can print to, by name, and the one Windows uses by default.
+    pub fn printers() -> (Vec<String>, Option<String>) {
+        let mut names = Vec::new();
+        // SAFETY: the first call asks for the size, the second fills a buffer of that size,
+        // which holds `count` PRINTER_INFO_4W records followed by their strings.
+        unsafe {
+            let flags = PRINTER_ENUM_LOCAL | PRINTER_ENUM_CONNECTIONS;
+            let (mut needed, mut count) = (0u32, 0u32);
+            EnumPrintersW(flags, std::ptr::null(), 4, std::ptr::null_mut(), 0, &mut needed, &mut count);
+            let mut buffer = vec![0u64; (needed as usize).div_ceil(8)];
+            if needed > 0 && EnumPrintersW(flags, std::ptr::null(), 4, buffer.as_mut_ptr().cast(), needed, &mut needed, &mut count) != 0 {
+                let records = std::slice::from_raw_parts(buffer.as_ptr().cast::<PRINTER_INFO_4W>(), count as usize);
+                names.extend(records.iter().map(|r| read_wide(r.pPrinterName)).filter(|n| !n.is_empty()));
+            }
+            let mut size = 0u32;
+            GetDefaultPrinterW(std::ptr::null_mut(), &mut size);
+            let mut name = vec![0u16; size as usize + 1];
+            let default = (size > 0 && GetDefaultPrinterW(name.as_mut_ptr(), &mut size) != 0).then(|| read_wide(name.as_ptr()));
+            (names, default)
+        }
     }
 
-    /// Print pages `from..=to`. Runs on the document thread; frees the printer when done.
-    pub fn run(engine: &Engine, hdc: usize, from: usize, to: usize, name: &str, output: Option<&Path>) -> Result<String, String> {
+    /// A printer's settings as its driver keeps them (a DEVMODE with the driver's own part),
+    /// held in 8-byte words so the structure is properly aligned.
+    #[derive(Clone)]
+    pub struct Settings(Vec<u64>);
+
+    impl Settings {
+        fn as_ptr(&self) -> *const DEVMODEW {
+            self.0.as_ptr().cast()
+        }
+        fn as_mut_ptr(&mut self) -> *mut DEVMODEW {
+            self.0.as_mut_ptr().cast()
+        }
+    }
+
+    struct Printer(HANDLE);
+
+    impl Printer {
+        fn open(name: &[u16]) -> Option<Self> {
+            let mut handle: HANDLE = std::ptr::null_mut();
+            // SAFETY: `name` is NUL-terminated; the handle is closed in `drop`.
+            (unsafe { OpenPrinterW(name.as_ptr(), &mut handle, std::ptr::null()) } != 0 && !handle.is_null()).then_some(Self(handle))
+        }
+    }
+
+    impl Drop for Printer {
+        fn drop(&mut self) {
+            // SAFETY: the handle came from OpenPrinterW.
+            unsafe { ClosePrinter(self.0) };
+        }
+    }
+
+    /// The printer's current settings, as its driver gives them.
+    pub fn settings(name: &str) -> Option<Settings> {
+        let wname = wide(name);
+        let printer = Printer::open(&wname)?;
+        // SAFETY: asked first for the size, then given a buffer at least that large.
+        unsafe {
+            let size = DocumentPropertiesW(std::ptr::null_mut(), printer.0, wname.as_ptr(), std::ptr::null_mut(), std::ptr::null(), 0);
+            if size <= 0 {
+                return None;
+            }
+            let mut settings = Settings(vec![0u64; (size as usize).div_ceil(8)]);
+            let done = DocumentPropertiesW(std::ptr::null_mut(), printer.0, wname.as_ptr(), settings.as_mut_ptr(), std::ptr::null(), DM_OUT_BUFFER);
+            (done > 0).then_some(settings)
+        }
+    }
+
+    /// Show the driver's own settings window (paper, tray, quality…), starting from `current`.
+    /// `None` when it is cancelled.
+    pub fn driver_window(name: &str, current: &Settings) -> Option<Settings> {
+        let wname = wide(name);
+        let printer = Printer::open(&wname)?;
+        let mut changed = current.clone();
+        // SAFETY: both buffers are the size the driver asked for; the window is modal to ours.
+        let answer = unsafe {
+            DocumentPropertiesW(
+                GetActiveWindow(),
+                printer.0,
+                wname.as_ptr(),
+                changed.as_mut_ptr(),
+                current.as_ptr(),
+                DM_IN_BUFFER | DM_OUT_BUFFER | DM_IN_PROMPT,
+            )
+        };
+        (answer == 1).then_some(changed) // 1 = OK, 2 = Cancel
+    }
+
+    /// What a printer can do.
+    #[derive(Debug, Clone, Copy, Default)]
+    pub struct Abilities {
+        pub two_sided: bool,
+        pub colour: bool,
+        /// The most copies the driver makes by itself.
+        pub copies: usize,
+    }
+
+    pub fn abilities(name: &str, settings: &Settings) -> Abilities {
+        let wname = wide(name);
+        // SAFETY: these capabilities answer with a number and write nothing.
+        let ask = |what| unsafe { DeviceCapabilitiesW(wname.as_ptr(), std::ptr::null(), what, std::ptr::null_mut(), settings.as_ptr()) };
+        Abilities { two_sided: ask(DC_DUPLEX) == 1, colour: ask(DC_COLORDEVICE) == 1, copies: ask(DC_COPIES).max(1) as usize }
+    }
+
+    /// The paper as the printer sees it, in printer dots.
+    #[derive(Debug, Clone, Copy, PartialEq)]
+    pub struct Paper {
+        pub width: i32,
+        pub height: i32,
+        /// The part the printer can print on: offset from the paper's corner, and size.
+        pub area: (i32, i32, i32, i32),
+        pub dpi: i32,
+    }
+
+    pub fn paper(name: &str, settings: &Settings) -> Option<Paper> {
+        let wname = wide(name);
+        // SAFETY: an information context is only asked and then deleted.
+        unsafe {
+            let ic = CreateICW(std::ptr::null(), wname.as_ptr(), std::ptr::null(), settings.as_ptr());
+            if ic.is_null() {
+                return None;
+            }
+            let cap = |what| GetDeviceCaps(ic, what as i32);
+            let paper = Paper {
+                width: cap(PHYSICALWIDTH),
+                height: cap(PHYSICALHEIGHT),
+                area: (cap(PHYSICALOFFSETX), cap(PHYSICALOFFSETY), cap(HORZRES), cap(VERTRES)),
+                dpi: cap(LOGPIXELSX),
+            };
+            DeleteDC(ic);
+            (paper.width > 0 && paper.height > 0 && paper.dpi > 0).then_some(paper)
+        }
+    }
+
+    /// A word on the printer's state ("Ready", "Offline", "3 jobs waiting").
+    pub fn status(name: &str) -> Option<String> {
+        let wname = wide(name);
+        let printer = Printer::open(&wname)?;
+        // SAFETY: asked first for the size, then given a buffer of that size.
+        unsafe {
+            let mut needed = 0u32;
+            GetPrinterW(printer.0, 2, std::ptr::null_mut(), 0, &mut needed);
+            let mut buffer = vec![0u64; (needed as usize).div_ceil(8)];
+            if needed == 0 || GetPrinterW(printer.0, 2, buffer.as_mut_ptr().cast(), needed, &mut needed) == 0 {
+                return None;
+            }
+            let info = &*buffer.as_ptr().cast::<PRINTER_INFO_2W>();
+            if info.Attributes & PRINTER_ATTRIBUTE_WORK_OFFLINE != 0 || info.Status & PRINTER_STATUS_OFFLINE != 0 {
+                Some("Offline".into())
+            } else if info.Status != 0 {
+                Some("Needs attention".into())
+            } else {
+                match info.cJobs {
+                    0 => Some("Ready".into()),
+                    1 => Some("1 job waiting".into()),
+                    n => Some(format!("{n} jobs waiting")),
+                }
+            }
+        }
+    }
+
+    /// Two-sided printing: off, or turning the sheet on its long or short edge.
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    pub enum Sides {
+        One,
+        LongEdge,
+        ShortEdge,
+    }
+
+    /// Open the printer for a job with these choices on top of `settings`. Answers the device
+    /// context (as a plain number, to hand to the document thread) and whether the driver
+    /// makes the copies itself.
+    pub fn open(name: &str, settings: &Settings, copies: usize, collate: bool, sides: Sides, colour: bool) -> Option<(usize, bool)> {
+        let wname = wide(name);
+        let abilities = abilities(name, settings);
+        let driver_copies = copies <= abilities.copies;
+        let mut job = settings.clone();
+        // SAFETY: `job` holds a whole DEVMODE as the driver gave it; only public fields change.
+        unsafe {
+            let mode = &mut *job.as_mut_ptr();
+            mode.dmFields |= DM_COPIES | DM_COLLATE | DM_COLOR;
+            mode.Anonymous1.Anonymous1.dmCopies = if driver_copies { copies as i16 } else { 1 };
+            mode.dmCollate = if collate { DMCOLLATE_TRUE } else { DMCOLLATE_FALSE };
+            mode.dmColor = if colour { DMCOLOR_COLOR } else { DMCOLOR_MONOCHROME };
+            if abilities.two_sided {
+                mode.dmFields |= DM_DUPLEX;
+                mode.dmDuplex = match sides {
+                    Sides::One => DMDUP_SIMPLEX,
+                    Sides::LongEdge => DMDUP_VERTICAL,
+                    Sides::ShortEdge => DMDUP_HORIZONTAL,
+                };
+            }
+            if let Some(printer) = Printer::open(&wname) {
+                let mut merged = job.clone();
+                if DocumentPropertiesW(std::ptr::null_mut(), printer.0, wname.as_ptr(), merged.as_mut_ptr(), job.as_ptr(), DM_IN_BUFFER | DM_OUT_BUFFER) > 0 {
+                    job = merged;
+                }
+            }
+            let hdc = CreateDCW(std::ptr::null(), wname.as_ptr(), std::ptr::null(), job.as_ptr());
+            (!hdc.is_null()).then_some((hdc as usize, driver_copies))
+        }
+    }
+
+    /// Print. Runs on the document thread; frees the printer when done.
+    pub fn run(engine: &Engine, hdc: usize, options: &super::Options, name: &str, output: Option<&Path>) -> Result<String, String> {
         let hdc = hdc as HDC;
-        let result = print_pages(engine, hdc, from, to, name, output);
-        // SAFETY: the device context came from the print dialog or CreateDCW and is ours to free.
+        let result = print_pages(engine, hdc, options, name, output);
+        // SAFETY: the device context came from CreateDCW and is ours to free.
         unsafe {
             if result.is_err() {
                 AbortDoc(hdc);
@@ -347,7 +566,7 @@ mod win {
         result
     }
 
-    fn print_pages(engine: &Engine, hdc: HDC, from: usize, to: usize, name: &str, output: Option<&Path>) -> Result<String, String> {
+    fn print_pages(engine: &Engine, hdc: HDC, options: &super::Options, name: &str, output: Option<&Path>) -> Result<String, String> {
         // SAFETY: plain GDI calls on a valid printer device context; every pointer passed
         // (names, pixels, bitmap header) outlives the call it is passed to.
         unsafe {
@@ -377,17 +596,17 @@ mod win {
             let mut packed = Vec::new();
             let (mut gray4, mut gray8, mut colour) = (gray_header(16), gray_header(256), gray_header(2));
             colour.header.biClrUsed = 0;
-            for page in from..=to.min(sizes.len().saturating_sub(1)) {
+            for &page in options.pages.iter().filter(|p| **p < sizes.len()) {
                 let (w_pt, h_pt) = sizes[page];
-                // Turn a landscape page on portrait paper (and the other way round).
-                let turn = (w_pt > h_pt) != (paper_w > paper_h);
-                let (sheet_w, sheet_h) = if turn { (h_pt, w_pt) } else { (w_pt, h_pt) };
-                // Printer dots per point: real size, or smaller when the page does not fit.
-                let k = (paper_w as f32 / sheet_w).min(paper_h as f32 / sheet_h).min(dpi as f32 / 72.0);
-                let (dest_w, dest_h) = ((sheet_w * k).round() as i32, (sheet_h * k).round() as i32);
-                let (dest_x, dest_y) = ((paper_w - dest_w) / 2, (paper_h - dest_h) / 2);
+                let (turn, (dest_x, dest_y, dest_w, dest_h)) = super::placement((w_pt, h_pt), (paper_w, paper_h), dpi as f32, options.fit);
+                // Printer dots per point, and the picture's resolution: never above the printer's
+                // or 300 dpi, and never above 40 million dots for a page.
+                let k = dest_w as f32 / if turn { h_pt } else { w_pt };
                 let scale = k.min(300.0 / 72.0).min((40.0e6 / (w_pt * h_pt)).sqrt());
-                let mut image = engine.render(page, scale).map_err(|e| format!("Page {}: {e}", page + 1))?;
+                let mut image = engine.render_for_print(page, scale, options.comments).map_err(|e| format!("Page {}: {e}", page + 1))?;
+                if options.gray {
+                    super::to_gray(&mut image);
+                }
                 if turn {
                     image = super::quarter_turn(&image);
                 }
@@ -449,7 +668,62 @@ mod win {
 
 #[cfg(test)]
 mod tests {
-    use super::{Depth, Piece, pack, pieces, runs};
+    use super::{Depth, Fit, Piece, pack, parse_pages, pieces, placement, runs, to_gray, with_copies};
+
+    #[test]
+    fn page_lists_are_read_as_people_write_them() {
+        assert_eq!(parse_pages("1-3, 7", 10), Ok(vec![0, 1, 2, 6]));
+        assert_eq!(parse_pages(" 9- ; 2 ", 10), Ok(vec![8, 9, 1]));
+        assert_eq!(parse_pages("-2", 10), Ok(vec![0, 1]));
+        assert_eq!(parse_pages("3-1", 10), Ok(vec![2, 1, 0]), "backwards");
+        assert_eq!(parse_pages("4\u{2013}5", 10), Ok(vec![3, 4]), "a typographic dash");
+        assert!(parse_pages("11", 10).unwrap_err().contains("no page 11"));
+        assert!(parse_pages("0", 10).is_err());
+        assert!(parse_pages("a-b", 10).unwrap_err().contains("not a page number"));
+        assert!(parse_pages(" , ", 10).is_err());
+    }
+
+    #[test]
+    fn pages_are_placed_on_the_paper_as_chosen() {
+        // A4 portrait at 300 dpi, printable area 4760 x 6814 dots.
+        let area = (4760, 6814);
+        let a4 = (595.0, 842.0);
+        // Real size fits: same size either way, centred.
+        let (turn, (x, y, w, h)) = placement(a4, area, 300.0, Fit::Shrink);
+        assert!(!turn);
+        assert_eq!((w, h), (2479, 3508));
+        assert_eq!((x, y), ((4760 - 2479) / 2, (6814 - 3508) / 2));
+        // Fit to the paper makes it as large as the area allows.
+        let (_, (_, _, w, h)) = placement(a4, area, 300.0, Fit::Fill);
+        assert!(w == 4760 || h == 6814, "{w} x {h}");
+        // A page too large for the paper is shrunk, or left at real size and cut.
+        let big = (2000.0, 3000.0);
+        let (_, (_, _, w, _)) = placement(big, area, 300.0, Fit::Shrink);
+        assert!(w <= 4760);
+        let (_, (x, _, w, _)) = placement(big, area, 300.0, Fit::Actual);
+        assert_eq!(w, 8333);
+        assert!(x < 0, "centred, reaching past both sides");
+        // A landscape page on portrait paper is turned.
+        let (turn, (_, _, w, h)) = placement((842.0, 595.0), area, 300.0, Fit::Shrink);
+        assert!(turn && h > w);
+    }
+
+    #[test]
+    fn copies_made_by_the_reader_come_in_the_chosen_order() {
+        assert_eq!(with_copies(&[0, 1, 2], 2, true), vec![0, 1, 2, 0, 1, 2]);
+        assert_eq!(with_copies(&[0, 1, 2], 2, false), vec![0, 0, 1, 1, 2, 2]);
+        assert_eq!(with_copies(&[4], 0, true), vec![4]);
+    }
+
+    #[test]
+    fn black_and_white_keeps_lightness() {
+        let mut image = PageImage { width: 3, height: 1, pixels: vec![0x00FF_0000, 0x00FF_FFFF, 0x0000_0000] };
+        to_gray(&mut image);
+        assert_eq!(image.pixels[1], 0x00FF_FFFF);
+        assert_eq!(image.pixels[2], 0);
+        let r = image.pixels[0];
+        assert!(r == (r & 0xff) * 0x0001_0101 && (r & 0xff) == 76, "{r:x}");
+    }
     use rogeha_core::PageImage;
 
     const W: u32 = 0x00FF_FFFF;

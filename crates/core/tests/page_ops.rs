@@ -1172,3 +1172,20 @@ fn redaction_takes_the_content_out_instead_of_covering_it() {
     std::fs::remove_file(&path).unwrap();
     std::fs::remove_file(&out).unwrap();
 }
+
+#[test]
+fn printing_can_leave_out_comments_but_keeps_the_page() {
+    let path = text_fixture("print-comments");
+    let mut engine = Engine::open(&path).unwrap();
+    let plain = engine.render_for_print(0, 1.0, false).unwrap();
+    engine.add_note(0, (300.0, 300.0), "Not for the printer", "Ada", COMMENT_PALETTE[0]).unwrap();
+    // With comments it is the picture the reader shows.
+    assert!(engine.render_for_print(0, 1.0, true).unwrap().pixels == engine.render(0, 1.0).unwrap().pixels);
+    // Without them the page is as it was before the note, text included.
+    let without = engine.render_for_print(0, 1.0, false).unwrap();
+    assert!(without.pixels == plain.pixels, "the note is left out");
+    assert!(without.pixels != engine.render(0, 1.0).unwrap().pixels);
+    assert!(without.pixels.iter().any(|p| *p != 0x00FF_FFFF), "the text is still printed");
+    drop(engine);
+    let _ = std::fs::remove_file(path);
+}
