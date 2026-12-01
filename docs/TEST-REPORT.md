@@ -6,10 +6,10 @@ and checks by hand is kept by people: change it when such a check is done or a k
 
 | | |
 | --- | --- |
-| Version tested | 1.1.60 (commit `4ca78e7`) |
+| Version tested | 1.1.62 (commit `e1f9748`) |
 | Date | 1 December 2026 |
 | Command | `cargo test --release` |
-| Result | **All 73 automated tests passed** |
+| Result | **All 74 automated tests passed** |
 
 The version above is the build the tests ran on. Committing this report adds one to the build number.
 
@@ -23,8 +23,8 @@ The version above is the build the tests ran on. Committing this report adds one
 | tests\ec_signatures.rs (target\release\deps\ec_signatures-06cda00ca2ad0ef9.exe) | 4 | 4 | 0 |
 | tests\failed_save.rs (target\release\deps\failed_save-e3975971296d120c.exe) | 1 | 1 | 0 |
 | Engine, on real documents | 29 | 29 | 0 |
-| Reader | 27 | 27 | 0 |
-| **All** | **73** | **73** | **0** |
+| Reader | 28 | 28 | 0 |
+| **All** | **74** | **74** | **0** |
 
 ### Assistant
 
@@ -203,7 +203,9 @@ each line says which build it was done on.
 | By mouse: page 2's thumbnail dragged above page 1 in the Pages panel; the 40-page scan scrolled with the wheel, 10, 30 and 60 notches | Looked at | 1.1.57 | The pages swap and the tab shows unsaved changes. While scrolling, every page shown was drawn; no blank page seen |
 | Elliptic-curve signatures in the reader: a file signed by pyHanko with a P-384 key | Script step `signatures`, screenshot | 1.1.58 | "Signed by EC Test p384-sha384", "The document has not been changed since it was signed"; the status bar names the signer |
 | A copy started from the build folder | Started with a document; the window title read; the screen looked at | 1.1.61 | Title "colour.pdf - Rogeha Reader (test)"; the orange icon in the title bar and on the taskbar. The Store app's blue icon and name come from the package check, covered by a test; seen only once a Store build is installed |
-| Printing on a real printer, through the Windows print dialog | By the owner, with the Store app | 1.1.47 | Printed. The printing code has not changed since |
+| Printing on a real printer, through the Windows print dialog | By the owner, with the Store app | 1.1.47 | Printed, through Windows' old print dialog, which the new Print window (below) replaces |
+| The Print window: opened on the made-up statement and on a test file with an A5 colour page and a landscape page | Script steps `printwindow`, `printpages`, `printfit`, `printgray`, `printnocomments`, `print=` through "Microsoft Print to PDF"; screenshots; the printed PDFs read with PyMuPDF | 1.1.59 | The Brother printer is chosen by default and shows "Ready"; two-sided is offered. All pages give 2 pages; page 2 alone without comments gives 1 page with the note left out and the rest the same; black and white has no coloured dot, colour has; "Fit to the paper" enlarges the A5 page; the landscape page is turned on portrait paper in the preview and the print alike |
+| The Print window on the Brother MFC-L8690CDW: the two-page colour test file | By the owner, through the new window | 1.1.60 | Printed fine |
 
 ## Measurements
 
