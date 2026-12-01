@@ -6,10 +6,10 @@ and checks by hand is kept by people: change it when such a check is done or a k
 
 | | |
 | --- | --- |
-| Version tested | 1.1.57 (commit `043bf72`, plus changes not yet committed) |
+| Version tested | 1.1.58 (commit `e6471c7`, plus changes not yet committed) |
 | Date | 1 December 2026 |
 | Command | `cargo test --release` |
-| Result | **All 63 automated tests passed** |
+| Result | **All 68 automated tests passed** |
 
 The version above is the build the tests ran on. Committing this report adds one to the build number.
 
@@ -18,12 +18,13 @@ The version above is the build the tests ran on. Committing this report adds one
 | Group | Tests | Passed | Failed |
 | --- | --- | --- | --- |
 | Assistant | 3 | 3 | 0 |
-| Engine, small parts | 7 | 7 | 0 |
-| tests\damaged.rs (target\release\deps\damaged-16a3a9de83d7622d.exe) | 1 | 1 | 0 |
-| tests\failed_save.rs (target\release\deps\failed_save-fe55f5fb0385fd22.exe) | 1 | 1 | 0 |
+| Engine, small parts | 8 | 8 | 0 |
+| tests\damaged.rs (target\release\deps\damaged-4b5a340bb11c69ad.exe) | 1 | 1 | 0 |
+| tests\ec_signatures.rs (target\release\deps\ec_signatures-00a443df32c328d0.exe) | 4 | 4 | 0 |
+| tests\failed_save.rs (target\release\deps\failed_save-d031f7d23b683fad.exe) | 1 | 1 | 0 |
 | Engine, on real documents | 28 | 28 | 0 |
 | Reader | 23 | 23 | 0 |
-| **All** | **63** | **63** | **0** |
+| **All** | **68** | **68** | **0** |
 
 ### Assistant
 
@@ -42,6 +43,7 @@ Dates, signature encoding, font names (crates/core, unit tests).
 | Test | Result |
 | --- | --- |
 | Pdf dates | passed |
+| An ecdsa signature matches only its key and message | passed |
 | Der round trips | passed |
 | Times | passed |
 | Pdf font names are taken apart | passed |
@@ -49,7 +51,7 @@ Dates, signature encoding, font names (crates/core, unit tests).
 | The closest installed face is tried first | passed |
 | The standard fonts stay built in | passed |
 
-### tests\damaged.rs (target\release\deps\damaged-16a3a9de83d7622d.exe)
+### tests\damaged.rs (target\release\deps\damaged-4b5a340bb11c69ad.exe)
 
 .
 
@@ -57,7 +59,18 @@ Dates, signature encoding, font names (crates/core, unit tests).
 | --- | --- |
 | An outline entry without a title is read not fatal | passed |
 
-### tests\failed_save.rs (target\release\deps\failed_save-fe55f5fb0385fd22.exe)
+### tests\ec_signatures.rs (target\release\deps\ec_signatures-00a443df32c328d0.exe)
+
+.
+
+| Test | Result |
+| --- | --- |
+| A changed byte breaks an elliptic curve signature | passed |
+| A comment added later keeps an elliptic curve signature intact | passed |
+| Elliptic curve signatures are checked | passed |
+| Other curves are named as not checkable with their signer | passed |
+
+### tests\failed_save.rs (target\release\deps\failed_save-d031f7d23b683fad.exe)
 
 .
 
@@ -182,6 +195,7 @@ each line says which build it was done on.
 | By mouse: selecting a line with a quick drag; drawing a signature, placing it, dragging it elsewhere, applying it | Looked at | 1.1.57 | The selection starts at the first letter and offers Highlight, Underline, Strike out, Copy, Translate. The drawn line starts where the pen went down; the box follows the drag exactly; "Signature added. Save the document to keep it." |
 | By mouse: the audit's `links.pdf`; a second tab opened with Ctrl+T; Ctrl+Tab | Hovered and clicked; tabs looked at | 1.1.57 | Hover shows the address. The link to `calc.exe` is refused ("This kind of link is not opened: …"); the web link hands the address to Windows and the browser comes forward (its page was not seen: the browser is outside what the check could look at). The mail link was not clicked. Ctrl+T opens a file in a new tab, asking first about unsaved changes in the current one; Ctrl+Tab switches both ways |
 | By mouse: page 2's thumbnail dragged above page 1 in the Pages panel; the 40-page scan scrolled with the wheel, 10, 30 and 60 notches | Looked at | 1.1.57 | The pages swap and the tab shows unsaved changes. While scrolling, every page shown was drawn; no blank page seen |
+| Elliptic-curve signatures in the reader: a file signed by pyHanko with a P-384 key | Script step `signatures`, screenshot | 1.1.58 | "Signed by EC Test p384-sha384", "The document has not been changed since it was signed"; the status bar names the signer |
 
 ## Measurements
 
@@ -220,6 +234,7 @@ Things no test covers and nobody has tried by hand. Each is a risk until someone
 - Blacking out does not change attached files. The search of the written copy reports a marked text found in
   one (as "a place inside the file"), so the person is warned before sending it. Bookmarks and properties go
   only when they mention a text given to "Mark everywhere"; a box dragged by hand does not look at them.
-- The reader neither signs with nor checks elliptic-curve certificates (many national ID cards use them).
+- The reader signs only with RSA certificates, and does not check Ed25519 signatures (P-256, P-384 and P-521 are
+  checked).
 - In a compressed file, the transparency mask of a reduced picture stays at its full size.
 <!-- by hand: end -->

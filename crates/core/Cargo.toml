@@ -11,6 +11,10 @@ mupdf-sys.workspace = true
 # Digital signatures (PKCS#7 / CMS), all pure Rust.
 rsa = { version = "0.10", features = ["pkcs1v15"] }
 sha1 = "0.11"
+# Checking signatures made with elliptic-curve keys (ECDSA on the NIST curves).
+p256 = { version = "0.14", default-features = false, features = ["ecdsa", "std"] }
+p384 = { version = "0.14", default-features = false, features = ["ecdsa", "std"] }
+p521 = { version = "0.14", default-features = false, features = ["ecdsa", "std"] }
 p12-keystore = "0.4"
 
 [target.'cfg(windows)'.dependencies]

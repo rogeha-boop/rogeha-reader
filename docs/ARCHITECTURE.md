@@ -3,7 +3,7 @@
 How the reader is built and why. This document describes the code as it is; keep it true with every
 build (see "Keeping this document current" at the end).
 
-Last updated for version 1.1.58 (1 December 2026). The version in the Microsoft Store is 1.1.47
+Last updated for version 1.1.59 (1 December 2026). The version in the Microsoft Store is 1.1.47
 (published 1 December 2026); `package/store-listing.md` keeps the list of Store versions.
 
 ## In one paragraph
@@ -50,7 +50,7 @@ it embeds their program files.
 | `annotations.rs` | Comments and markup as standard PDF annotations; text selection |
 | `forms.rs` | Filling in forms (AcroForm): text fields, checkboxes, radio buttons, dropdowns |
 | `signature.rs` | A drawn, typed or photographed signature stamped onto a page |
-| `dsig.rs` | Digital signatures: signing with a PKCS#12 certificate, and verifying. Pure Rust (rsa, sha1, p12-keystore) |
+| `dsig.rs` | Digital signatures: signing with a PKCS#12 certificate, and verifying. Pure Rust (rsa, p256, p384, p521, sha1, p12-keystore) |
 | `compress.rs` | Making PDFs smaller (see "Compression" below) |
 | `redact.rs` | Blacking out areas for good (see "Blacking out" below) |
 | `ocr.rs` | Text recognition with Tesseract, adding an invisible text layer |
@@ -95,9 +95,10 @@ each signature, whether what was signed is unchanged, whether the certificate is
 make one with any name), and whether something was added after signing; then it compares the file as it
 was signed with the file now and names what was added (pages, changes to what a page shows, comments or
 markup, form entries, a further signature; a turned or re-cut page counts as a change to what it shows). The status bar then says "Signed, then changed" in the
-warning colour. A change inside the signed part makes the signature "not valid". Only RSA keys are
-handled: the reader does not sign with an elliptic-curve certificate, and a signature made with one is
-shown as "cannot be checked in this version", with the signer's name. Compressing or blacking out writes
+warning colour. A change inside the signed part makes the signature "not valid". Checking handles RSA
+keys and elliptic-curve keys on the curves P-256, P-384 and P-521 (ECDSA), with SHA-1, SHA-256, SHA-384
+or SHA-512; other keys, such as Ed25519, are shown as "cannot be checked in this version", with the
+signer's name. Signing is done with RSA certificates only. Compressing or blacking out writes
 the file anew, so the copy's signature no longer checks out; both windows say so for a signed document.
 
 **Damaged files.** The engine reads the outline through MuPDF itself rather than the safe wrapper's

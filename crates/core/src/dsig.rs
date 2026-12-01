@@ -14,7 +14,9 @@
 //!    outside the slot is hashed with SHA-256, and the hash is signed with the identity's key;
 //! 3. the resulting CMS structure is written into the slot as hex.
 //!
-//! Limits of this version: RSA keys only (the common case; no elliptic-curve certificates yet);
+//! Limits of this version: signing with RSA keys only; checking handles RSA and ECDSA on the
+//! curves P-256, P-384 and P-521 (other elliptic curves, such as Ed25519, are reported as not
+//! checkable);
 //! no timestamp authority; when checking, the signer's certificate chain is **not** validated
 //! against trusted authorities, so the result says whether the signature is intact and which
 //! certificate made it, not whether that certificate deserves trust.
@@ -637,8 +639,12 @@ fn check_cms(cms: &[u8], signed: &[&[u8]], signer: &mut String) -> std::result::
         .or(certs.first())
         .ok_or_else(|| unsupported("The signature does not include the signer's certificate"))?;
     *signer = cert.display_name();
-    let key = PublicKey::from_public_key_der(cert.spki)
-        .map_err(|_| unsupported("Only RSA signatures can be checked in this version"))?;
+    let key = match PublicKey::from_public_key_der(cert.spki) {
+        Ok(rsa) => Key::Rsa(rsa),
+        Err(_) => Key::Ec(EcKey::from_spki(cert.spki).ok_or_else(|| {
+            unsupported("This kind of signature key cannot be checked in this version (RSA and the elliptic curves P-256, P-384 and P-521 can)")
+        })?),
+    };
 
     // Hash of the signed bytes, with the algorithm the signer used.
     fn hash<D: Digest>(parts: &[&[u8]]) -> Vec<u8> {
@@ -665,18 +671,24 @@ fn check_cms(cms: &[u8], signed: &[&[u8]], signer: &mut String) -> std::result::
         Alg::Sha384 => hash::<Sha384>(signed),
         Alg::Sha512 => hash::<Sha512>(signed),
     };
-    let verify = |message: &[u8]| match alg {
-        Alg::Sha1 => key.pkcs1v15_verify::<Sha1>(message, signature),
-        Alg::Sha256 => key.pkcs1v15_verify::<Sha256>(message, signature),
-        Alg::Sha384 => key.pkcs1v15_verify::<Sha384>(message, signature),
-        Alg::Sha512 => key.pkcs1v15_verify::<Sha512>(message, signature),
+    let digest_of = |message: &[u8]| match alg {
+        Alg::Sha1 => hash::<Sha1>(&[message]),
+        Alg::Sha256 => hash::<Sha256>(&[message]),
+        Alg::Sha384 => hash::<Sha384>(&[message]),
+        Alg::Sha512 => hash::<Sha512>(&[message]),
     };
-    let verify_prehashed = |digest: &[u8]| match alg {
-        Alg::Sha1 => key.pkcs1v15_verify_prehash::<Sha1>(digest, signature),
-        Alg::Sha256 => key.pkcs1v15_verify_prehash::<Sha256>(digest, signature),
-        Alg::Sha384 => key.pkcs1v15_verify_prehash::<Sha384>(digest, signature),
-        Alg::Sha512 => key.pkcs1v15_verify_prehash::<Sha512>(digest, signature),
+    // True when `signature` is the signer's over this already hashed message.
+    let verify_prehashed = |digest: &[u8]| match &key {
+        Key::Rsa(key) => match alg {
+            Alg::Sha1 => key.pkcs1v15_verify_prehash::<Sha1>(digest, signature),
+            Alg::Sha256 => key.pkcs1v15_verify_prehash::<Sha256>(digest, signature),
+            Alg::Sha384 => key.pkcs1v15_verify_prehash::<Sha384>(digest, signature),
+            Alg::Sha512 => key.pkcs1v15_verify_prehash::<Sha512>(digest, signature),
+        }
+        .is_ok(),
+        Key::Ec(key) => key.verify_prehash(digest, signature),
     };
+    let verify = |message: &[u8]| verify_prehashed(&digest_of(message));
 
     let mut signed_at = None;
     match attrs {
@@ -696,12 +708,12 @@ fn check_cms(cms: &[u8], signed: &[&[u8]], signer: &mut String) -> std::result::
             if !digest_ok {
                 return Err(SignatureStatus::Broken("The document was changed after it was signed".into()));
             }
-            if verify(&tlv(0x31, attrs.body)).is_err() {
+            if !verify(&tlv(0x31, attrs.body)) {
                 return Err(SignatureStatus::Broken("The signature does not match the signer's certificate".into()));
             }
         }
         None => {
-            if verify_prehashed(&document_digest).is_err() {
+            if !verify_prehashed(&document_digest) {
                 return Err(SignatureStatus::Broken("The document was changed after it was signed".into()));
             }
         }
@@ -714,6 +726,59 @@ fn check_cms(cms: &[u8], signed: &[&[u8]], signer: &mut String) -> std::result::
         self_signed: cert.issuer == cert.subject,
         valid_at_signing: cert.not_before <= at && at <= cert.not_after,
     })
+}
+
+/// The signer's public key: RSA, or ECDSA on one of the NIST curves.
+enum Key {
+    Rsa(PublicKey),
+    Ec(EcKey),
+}
+
+enum EcKey {
+    P256(p256::ecdsa::VerifyingKey),
+    P384(p384::ecdsa::VerifyingKey),
+    P521(p521::ecdsa::VerifyingKey),
+}
+
+const OID_EC_PUBLIC_KEY: &str = "1.2.840.10045.2.1";
+const OID_P256: &str = "1.2.840.10045.3.1.7";
+const OID_P384: &str = "1.3.132.0.34";
+const OID_P521: &str = "1.3.132.0.35";
+
+impl EcKey {
+    /// Read an elliptic-curve key from a certificate's SubjectPublicKeyInfo:
+    /// `SEQUENCE { SEQUENCE { ecPublicKey, curve }, BIT STRING point }`.
+    fn from_spki(spki: &[u8]) -> Option<Self> {
+        let (info, _) = asn1::read(spki)?;
+        let parts = asn1::children(info.body)?;
+        let algorithm = asn1::children(parts.first()?.body)?;
+        if algorithm.first()?.raw != oid(OID_EC_PUBLIC_KEY).as_slice() {
+            return None;
+        }
+        let curve = algorithm.get(1)?.raw;
+        let bits = parts.get(1).filter(|b| b.tag == 0x03)?.body;
+        let point = bits.strip_prefix(&[0])?; // no unused bits
+        if curve == oid(OID_P256).as_slice() {
+            p256::ecdsa::VerifyingKey::from_sec1_bytes(point).ok().map(Self::P256)
+        } else if curve == oid(OID_P384).as_slice() {
+            p384::ecdsa::VerifyingKey::from_sec1_bytes(point).ok().map(Self::P384)
+        } else if curve == oid(OID_P521).as_slice() {
+            p521::ecdsa::VerifyingKey::from_sec1_bytes(point).ok().map(Self::P521)
+        } else {
+            None
+        }
+    }
+
+    /// Check a DER-encoded ECDSA signature over an already hashed message. A hash longer than
+    /// the curve is cut to its size, as ECDSA prescribes.
+    fn verify_prehash(&self, digest: &[u8], der: &[u8]) -> bool {
+        use p256::ecdsa::signature::hazmat::PrehashVerifier;
+        match self {
+            Self::P256(key) => p256::ecdsa::Signature::from_der(der).is_ok_and(|s| key.verify_prehash(digest, &s).is_ok()),
+            Self::P384(key) => p384::ecdsa::Signature::from_der(der).is_ok_and(|s| key.verify_prehash(digest, &s).is_ok()),
+            Self::P521(key) => p521::ecdsa::Signature::from_der(der).is_ok_and(|s| key.verify_prehash(digest, &s).is_ok()),
+        }
+    }
 }
 
 /// Parse a PDF date such as `D:20261114093000Z` or `D:20261114093000+01'00'` to Unix time.
@@ -942,6 +1007,21 @@ fn describe_signature(field: String, value: &PdfObject, file: &[u8]) -> Signatur
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_ecdsa_signature_matches_only_its_key_and_message() {
+        use p256::ecdsa::signature::hazmat::PrehashSigner;
+        let signing = p256::ecdsa::SigningKey::from_slice(&[7u8; 32]).unwrap();
+        let other = p256::ecdsa::SigningKey::from_slice(&[9u8; 32]).unwrap();
+        let digest = Sha256::digest(b"the signed attributes").to_vec();
+        let signature: p256::ecdsa::Signature = signing.sign_prehash(&digest).unwrap();
+        let der = signature.to_der();
+        let key = EcKey::P256(*signing.verifying_key());
+        assert!(key.verify_prehash(&digest, der.as_bytes()));
+        assert!(!key.verify_prehash(&Sha256::digest(b"something else"), der.as_bytes()), "another message");
+        assert!(!EcKey::P256(*other.verifying_key()).verify_prehash(&digest, der.as_bytes()), "another key");
+        assert!(!key.verify_prehash(&digest, b"not a signature"));
+    }
 
     #[test]
     fn der_round_trips() {
